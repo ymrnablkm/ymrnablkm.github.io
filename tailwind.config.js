@@ -6,20 +6,20 @@ export default {
     extend: {
       colors: {
         primary: {
-          DEFAULT: '#165DFF',
-          dark: '#0D4ED8',
-          light: '#4080FF',
+          DEFAULT: '#111111',
+          dark: '#000000',
+          light: '#3D3D3D',
         },
-        accent: '#00B386',
+        accent: '#111111',
         surface: {
           light: '#FFFFFF',
-          card: '#F5F7FA',
-          border: '#E5E6EB',
+          card: '#F7F7F7',
+          border: '#E6E6E6',
         },
         text: {
-          primary: '#1D2129',
-          secondary: '#4E5969',
-          muted: '#86909C',
+          primary: '#111111',
+          secondary: '#4F4F4F',
+          muted: '#8A8A8A',
         },
       },
       fontFamily: {
@@ -32,8 +32,8 @@ export default {
         'card': '12px',
       },
       boxShadow: {
-        'card': '0 2px 8px rgba(0, 0, 0, 0.08)',
-        'card-hover': '0 8px 24px rgba(0, 0, 0, 0.12)',
+        'card': '0 1px 2px rgba(17, 17, 17, 0.04)',
+        'card-hover': '0 14px 32px rgba(17, 17, 17, 0.08)',
       },
       typography: {
         DEFAULT: {

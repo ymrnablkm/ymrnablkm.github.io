@@ -49,7 +49,7 @@ const searchIndex = sortPosts((await getCollection('posts')).filter((post) => !p
 
 <Layout title="全部文章" description={`${site.name} 的全部文章列表`}>
   <header class="mb-8">
-    <h1 class="text-3xl font-bold text-text-primary dark:text-[#E5E6EB] mb-2">全部文章</h1>
+    <h1 class="text-3xl font-bold text-text-primary dark:text-[#F0F0F0] mb-2">全部文章</h1>
     <p class="text-sm text-text-muted dark:text-[#666666]">共 {page.total} 篇已发布文章</p>
   </header>
 
@@ -60,12 +60,11 @@ const searchIndex = sortPosts((await getCollection('posts')).filter((post) => !p
         type="search"
         placeholder="搜索文章标题或内容…"
         autocomplete="off"
-        class="flex-1 min-w-0 bg-transparent text-sm text-text-primary dark:text-[#E5E6EB] outline-none placeholder:text-text-muted dark:placeholder:text-[#666666]"
+        class="flex-1 min-w-0 bg-transparent text-sm text-text-primary dark:text-[#F0F0F0] outline-none placeholder:text-text-muted dark:placeholder:text-[#666666]"
       />
       <button
         type="submit"
-        class="shrink-0 rounded-md px-3 py-1.5 text-sm text-white"
-        style="background-color: #165DFF;"
+        class="shrink-0 rounded-md px-3 py-1.5 text-sm text-white dark:text-[#0B0B0B] bg-[#111111] dark:bg-[#F2F2F2]"
         aria-label="搜索"
       >
         搜索
@@ -146,10 +145,10 @@ const searchIndex = sortPosts((await getCollection('posts')).filter((post) => !p
         matches.forEach(function (item) {
           var link = document.createElement('a');
           link.href = item.u;
-          link.className = 'block rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-4 hover:border-[#165DFF] transition-colors';
+          link.className = 'block rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-4 hover:border-[#111111] dark:hover:border-[#F2F2F2] transition-colors';
 
           var title = document.createElement('div');
-          title.className = 'text-base font-semibold text-text-primary dark:text-[#E5E6EB] mb-1';
+          title.className = 'text-base font-semibold text-text-primary dark:text-[#F0F0F0] mb-1';
           title.textContent = item.t;
           link.appendChild(title);
 

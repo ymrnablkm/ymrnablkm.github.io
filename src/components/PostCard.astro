@@ -43,7 +43,7 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
 <article class="card-hover bg-surface-card dark:bg-[#1E1E1E] rounded-card border border-surface-border dark:border-[#333333] overflow-hidden h-full">
   <a href={`/posts/${post.id}`} class="block group h-full flex flex-col">
     <div class="p-5 flex flex-col flex-1 sm:p-6">
-      <h2 class="text-lg font-semibold text-text-primary dark:text-[#E5E6EB] mb-2 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
+      <h2 class="text-lg font-semibold text-text-primary dark:text-[#F0F0F0] mb-2 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
         {post.data.title}
       </h2>
 
@@ -125,7 +125,7 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
       <div class="mt-auto flex items-center justify-between gap-2 flex-wrap text-xs text-text-muted dark:text-[#666666]">
         <div class="flex items-center gap-2 flex-wrap">
           {pinned && (
-            <span class="px-2 py-0.5 rounded-full bg-red-50 text-red-500 dark:bg-red-500/10">置顶</span>
+            <span class="px-2 py-0.5 rounded-full bg-black/5 text-[#3f3f3f] dark:bg-white/10 dark:text-[#e6e6e6]">置顶</span>
           )}
           {category && (
             <span class="px-2 py-0.5 rounded-full bg-primary/10 text-primary">

@@ -15,14 +15,14 @@ const MAX = 10;
 
 <section>
   <div class="flex items-center justify-between mb-4">
-    <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB]">热门排行</h2>
+    <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0]">热门排行</h2>
     <span id="hotRankPeriod" class="text-xs text-text-muted dark:text-[#666666]">每月 1 号更新一期</span>
   </div>
 
   <div class="rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] px-2 py-1 sm:px-4 sm:py-2">
     <p id="hotRankLoading" class="py-6 text-center text-sm text-text-muted dark:text-[#666666]">加载中…</p>
     <p id="hotRankEmpty" class="hidden py-6 text-center text-sm text-text-muted dark:text-[#666666]">还没有阅读数据</p>
-    <ol id="hotRankList" class="hot-rank-list divide-y divide-[#F2F3F5] dark:divide-[#333333]">
+    <ol id="hotRankList" class="hot-rank-list divide-y divide-[#ececec] dark:divide-[#2c2c2c]">
       {posts.map((post) => (
         <li class="hidden" data-hot-slug={post.slug} data-hot-pinned={post.hotPinned ? '1' : '0'}>
           <a
@@ -185,11 +185,11 @@ const MAX = 10;
   }
 
   .hot-rank-link:hover {
-    background-color: #f7f8fa;
+    background-color: #f4f4f4;
   }
 
   :global(.dark) .hot-rank-link:hover {
-    background-color: #262626;
+    background-color: #1b1b1b;
   }
 
   .hot-rank-num {
@@ -199,11 +199,15 @@ const MAX = 10;
     font-size: 13px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: #86909c;
+    color: #9a9a9a;
   }
 
   .hot-rank-num.is-top {
-    color: #f53f3f;
+    color: #111111;
+  }
+
+  :global(.dark) .hot-rank-num.is-top {
+    color: #f2f2f2;
   }
 
   .hot-rank-flame {
@@ -213,19 +217,27 @@ const MAX = 10;
   }
 
   .hot-flame-red {
-    color: #f53f3f;
+    color: #111111;
+  }
+
+  :global(.dark) .hot-flame-red {
+    color: #f2f2f2;
   }
 
   .hot-flame-blue {
-    color: #165dff;
+    color: #777777;
+  }
+
+  :global(.dark) .hot-flame-blue {
+    color: #9a9a9a;
   }
 
   .hot-flame-white {
-    color: #c9cdd4;
+    color: #bdbdbd;
   }
 
   :global(.dark) .hot-flame-white {
-    color: #e5e6eb;
+    color: #5f5f5f;
   }
 
   .hot-rank-title {
@@ -235,11 +247,11 @@ const MAX = 10;
     white-space: nowrap;
     text-overflow: ellipsis;
     font-size: 14px;
-    color: #1d2129;
+    color: #111111;
     transition: color 0.15s ease;
   }
 
   :global(.dark) .hot-rank-title {
-    color: #e5e6eb;
+    color: #f0f0f0;
   }
 </style>

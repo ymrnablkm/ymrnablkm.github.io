@@ -88,7 +88,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
               />
             </div>
             {slide.title && (
-              <div class="px-4 py-3 text-sm font-medium text-text-primary dark:text-[#E5E6EB]">{slide.title}</div>
+              <div class="px-4 py-3 text-sm font-medium text-text-primary dark:text-[#F0F0F0]">{slide.title}</div>
             )}
           </a>
         ))}
@@ -105,7 +105,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
           <>
             <section>
               <div class="flex items-center justify-between mb-4">
-                <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB]">{module.title}</h2>
+                <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0]">{module.title}</h2>
                 <a href="/posts" class="text-sm text-primary hover:underline">查看全部 →</a>
               </div>
               {list.length === 0 ? (
@@ -129,7 +129,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
         if (list.length === 0) return null;
         return (
           <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB] mb-4">{module.title}</h2>
+            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-4">{module.title}</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
               {list.map((post) => <PostCard post={post} showPinned={pinnedHome(post)} />)}
             </div>
@@ -142,7 +142,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
         if (list.length === 0) return null;
         return (
           <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB] mb-4">{module.title}</h2>
+            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-4">{module.title}</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
               {list.map((post) => <PostCard post={post} showPinned={pinnedHome(post)} />)}
             </div>
@@ -156,7 +156,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
         return (
           <section>
             <div class="flex items-center justify-between mb-4">
-              <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB]">{module.title}</h2>
+              <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0]">{module.title}</h2>
               {hasMoreCategories && (
                 <a href="/categories" class="text-sm text-primary hover:underline">查看全部分类 →</a>
               )}
@@ -171,7 +171,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
                   >
                     <span class="text-2xl leading-none sm:text-3xl">{category.icon || '📁'}</span>
                     <span class="min-w-0 w-full sm:w-auto">
-                      <span class="block text-xs font-medium text-text-primary dark:text-[#E5E6EB] break-words sm:text-base">
+                      <span class="block text-xs font-medium text-text-primary dark:text-[#F0F0F0] break-words sm:text-base">
                         {category.name}
                       </span>
                       <span class="hidden text-xs text-text-muted dark:text-[#666666] line-clamp-1 sm:block">
@@ -189,7 +189,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
       if (module.type === 'text') {
         return (
           <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB] mb-3">{module.title}</h2>
+            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-3">{module.title}</h2>
             <p class="text-sm text-text-secondary dark:text-[#A6A6A6] whitespace-pre-wrap leading-relaxed">
               {module.text}
             </p>
@@ -202,7 +202,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
         if (links.length === 0) return null;
         return (
           <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB] mb-3">{module.title}</h2>
+            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-3">{module.title}</h2>
             <div class="flex flex-wrap gap-3">
               {links.map((link) => (
                 <a

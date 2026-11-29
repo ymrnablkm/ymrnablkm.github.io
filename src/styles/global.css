@@ -13,29 +13,82 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ===== 深色模式变量 ===== */
+/* ===== 黑白灰设计令牌 ===== */
+:root {
+  color-scheme: light;
+  --mono-ink: #111111;
+  --mono-ink-strong: #000000;
+  --mono-ink-soft: #3d3d3d;
+  --mono-surface: #f7f7f7;
+  --mono-surface-soft: #f1f1f1;
+  --mono-border: #e6e6e6;
+  --mono-border-strong: #d2d2d2;
+  --mono-text: #111111;
+  --mono-text-secondary: #4f4f4f;
+  --mono-text-muted: #8a8a8a;
+  --mono-shadow: 0 1px 2px rgba(17, 17, 17, 0.04);
+  --mono-shadow-hover: 0 14px 32px rgba(17, 17, 17, 0.08);
+}
+
 .dark {
-  --bg-primary: #121212;
-  --bg-card: #1E1E1E;
-  --bg-border: #333333;
-  --text-primary: #E5E6EB;
-  --text-secondary: #A6A6A6;
-  --text-muted: #666666;
+  color-scheme: dark;
+  --mono-ink: #f2f2f2;
+  --mono-ink-strong: #ffffff;
+  --mono-ink-soft: #d6d6d6;
+  --mono-surface: #1e1e1e;
+  --mono-surface-soft: #191919;
+  --mono-border: #333333;
+  --mono-border-strong: #4a4a4a;
+  --mono-text: #f0f0f0;
+  --mono-text-secondary: #a6a6a6;
+  --mono-text-muted: #6f6f6f;
+  --mono-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --mono-shadow-hover: 0 16px 36px rgba(0, 0, 0, 0.55);
+}
+
+/*
+ * 将令牌接入 Tailwind。此前项目没有加载 tailwind.config.js，
+ * 导致 rounded-card / bg-surface-card / border-surface-border / text-text-* 等类未生成，
+ * 页面因此呈现出生硬的直角与过重的边框。这里仅补齐颜色、圆角、阴影令牌，
+ * 不涉及任何尺寸、间距、字号与布局属性。
+ */
+@theme {
+  --color-primary: var(--mono-ink);
+  --color-primary-dark: var(--mono-ink-strong);
+  --color-primary-light: var(--mono-ink-soft);
+  --color-accent: var(--mono-ink);
+  --color-surface-light: #ffffff;
+  --color-surface-card: var(--mono-surface);
+  --color-surface-border: var(--mono-border);
+  --color-text-primary: var(--mono-text);
+  --color-text-secondary: var(--mono-text-secondary);
+  --color-text-muted: var(--mono-text-muted);
+  --radius-card: 14px;
+  --shadow-card: var(--mono-shadow);
+  --shadow-card-hover: var(--mono-shadow-hover);
+}
+
+/* ===== 选中文本 ===== */
+::selection {
+  background: #111111;
+  color: #ffffff;
+}
+
+.dark ::selection {
+  background: #f2f2f2;
+  color: #0b0b0b;
 }
 
 /* ===== 卡片悬浮效果 ===== */
 .card-hover {
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  box-shadow: var(--mono-shadow);
 }
 
 .card-hover:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
-  border-color: rgba(22, 93, 255, 0.3);
-}
-
-.dark .card-hover:hover {
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  transform: translateY(-2px);
+  box-shadow: var(--mono-shadow-hover);
+  border-color: var(--mono-border-strong);
 }
 
 /* ===== 滚动条样式 ===== */
@@ -49,12 +102,20 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #86909C;
+  background: #c9c9c9;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4E5969;
+  background: #9a9a9a;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #565656;
 }
 
 /* ===== Markdown 排版样式 ===== */
@@ -62,18 +123,11 @@ body {
 .markdown-body h2,
 .markdown-body h3,
 .markdown-body h4 {
-  color: #1D2129;
+  color: var(--mono-text);
   font-weight: 600;
   line-height: 1.4;
   margin-top: 1.8em;
   margin-bottom: 0.8em;
-}
-
-.dark .markdown-body h1,
-.dark .markdown-body h2,
-.dark .markdown-body h3,
-.dark .markdown-body h4 {
-  color: #E5E6EB;
 }
 
 .markdown-body h1 { font-size: 1.875rem; }
@@ -82,12 +136,8 @@ body {
 .markdown-body h4 { font-size: 1.125rem; }
 
 .markdown-body h2 {
-  border-bottom: 1px solid #E5E6EB;
+  border-bottom: 1px solid var(--mono-border);
   padding-bottom: 0.5em;
-}
-
-.dark .markdown-body h2 {
-  border-bottom-color: #333333;
 }
 
 .markdown-body p {
@@ -105,19 +155,19 @@ body {
 }
 
 .markdown-body a {
-  color: #165DFF;
+  color: var(--mono-ink);
   text-decoration: none;
-  border-bottom: 1px solid rgba(22, 93, 255, 0.2);
+  border-bottom: 1px solid var(--mono-border-strong);
   transition: all 0.2s ease;
 }
 
 .markdown-body a:hover {
-  border-bottom-color: #165DFF;
+  border-bottom-color: var(--mono-ink);
 }
 
 /* ===== 代码块样式 ===== */
 .markdown-body pre {
-  background: #F5F7FA;
+  background: var(--mono-surface-soft);
   border-radius: 10px;
   padding: 1.25em 1.5em;
   overflow-x: auto;
@@ -127,8 +177,8 @@ body {
 }
 
 .dark .markdown-body pre {
-  background: #1E1E1E;
-  border: 1px solid #333333;
+  background: #191919;
+  border: 1px solid #2f2f2f;
 }
 
 .markdown-body code {
@@ -138,8 +188,8 @@ body {
 
 .markdown-body p code,
 .markdown-body li code {
-  background: rgba(22, 93, 255, 0.08);
-  color: #165DFF;
+  background: #efefef;
+  color: #2f2f2f;
   padding: 0.2em 0.5em;
   border-radius: 4px;
   font-size: 0.85em;
@@ -147,23 +197,23 @@ body {
 
 .dark .markdown-body p code,
 .dark .markdown-body li code {
-  background: rgba(22, 93, 255, 0.15);
-  color: #4080FF;
+  background: #2a2a2a;
+  color: #e8e8e8;
 }
 
 /* ===== 引用块样式 ===== */
 .markdown-body blockquote {
-  border-left: 4px solid #165DFF;
+  border-left: 3px solid var(--mono-border-strong);
   padding: 0.6em 1.2em;
   margin: 1.2em 0;
-  color: #4E5969;
-  background: rgba(22, 93, 255, 0.04);
+  color: var(--mono-text-secondary);
+  background: var(--mono-surface);
   border-radius: 0 8px 8px 0;
 }
 
 .dark .markdown-body blockquote {
-  color: #A6A6A6;
-  background: rgba(22, 93, 255, 0.08);
+  color: var(--mono-text-secondary);
+  background: #1a1a1a;
 }
 
 .markdown-body blockquote p {
@@ -173,7 +223,7 @@ body {
 /* ===== 图片样式 ===== */
 .markdown-body img {
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: 10px;
   margin: 1em auto;
   display: block;
 }
@@ -189,33 +239,29 @@ body {
 .markdown-body th,
 .markdown-body td {
   padding: 0.75em 1em;
-  border: 1px solid #E5E6EB;
+  border: 1px solid var(--mono-border);
   text-align: left;
 }
 
 .dark .markdown-body th,
 .dark .markdown-body td {
-  border-color: #333333;
+  border-color: #2f2f2f;
 }
 
 .markdown-body th {
-  background: #F5F7FA;
+  background: var(--mono-surface-soft);
   font-weight: 600;
 }
 
 .dark .markdown-body th {
-  background: #1E1E1E;
+  background: #1a1a1a;
 }
 
 /* ===== 分割线 ===== */
 .markdown-body hr {
   border: none;
-  border-top: 1px solid #E5E6EB;
+  border-top: 1px solid var(--mono-border);
   margin: 2em 0;
-}
-
-.dark .markdown-body hr {
-  border-top-color: #333333;
 }
 
 /* ===== 导航栏毛玻璃效果 ===== */
@@ -255,17 +301,13 @@ body {
 }
 
 .toc-link:hover {
-  background: rgba(22, 93, 255, 0.06);
-  color: #165DFF;
-}
-
-.dark .toc-link:hover {
-  background: rgba(22, 93, 255, 0.12);
+  background: var(--mono-surface-soft);
+  color: var(--mono-ink);
 }
 
 .toc-link.active {
-  background: rgba(22, 93, 255, 0.1);
-  color: #165DFF;
+  background: var(--mono-surface-soft);
+  color: var(--mono-ink);
   font-weight: 500;
 }
 
@@ -294,9 +336,9 @@ body {
   align-items: center;
   gap: 6px;
   padding: 9px 18px;
-  background: #165DFF;
-  color: #fff !important;
-  border-radius: 8px;
+  background: #111111;
+  color: #ffffff !important;
+  border-radius: 10px;
   font-size: 14px;
   font-weight: 500;
   border-bottom: none !important;
@@ -304,27 +346,49 @@ body {
 }
 
 .download-btn:hover {
-  background: #0E42D2;
-  color: #fff !important;
+  background: #000000;
+  color: #ffffff !important;
+}
+
+.dark .download-btn {
+  background: #f2f2f2;
+  color: #0b0b0b !important;
+}
+
+.dark .download-btn:hover {
+  background: #ffffff;
+  color: #0b0b0b !important;
 }
 
 /* ===== 信息提示框 ===== */
 .markdown-body .notice {
-  border-left: 4px solid #165DFF;
-  background: rgba(22, 93, 255, 0.06);
+  border-left: 3px solid #9a9a9a;
+  background: var(--mono-surface);
   padding: 12px 16px;
   border-radius: 0 8px 8px 0;
   margin: 1.2em 0;
 }
 
 .markdown-body .notice-warn {
-  border-left-color: #FF7D00;
-  background: rgba(255, 125, 0, 0.08);
+  border-left-color: #5c5c5c;
+  background: #f1f1f1;
 }
 
 .markdown-body .notice-tip {
-  border-left-color: #00B42A;
-  background: rgba(0, 180, 42, 0.08);
+  border-left-color: #c4c4c4;
+  background: #fafafa;
+}
+
+.dark .markdown-body .notice {
+  background: #1a1a1a;
+}
+
+.dark .markdown-body .notice-warn {
+  background: #141414;
+}
+
+.dark .markdown-body .notice-tip {
+  background: #202020;
 }
 
 .markdown-body .notice p {
@@ -333,14 +397,14 @@ body {
 
 /* ===== 折叠内容 ===== */
 .markdown-body details.collapse {
-  border: 1px solid #E5E6EB;
-  border-radius: 8px;
+  border: 1px solid var(--mono-border);
+  border-radius: 10px;
   padding: 10px 14px;
   margin: 1.2em 0;
 }
 
 .dark .markdown-body details.collapse {
-  border-color: #333333;
+  border-color: #2f2f2f;
 }
 
 .markdown-body details.collapse summary {
@@ -353,7 +417,7 @@ body {
   width: 100%;
   aspect-ratio: 16 / 9;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   margin: 1.2em 0;
 }
 

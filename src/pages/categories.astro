@@ -8,7 +8,7 @@ const posts = (await getCollection('posts')).filter((post) => !post.data.draft &
 
 <Layout title="全部分类" description={`${site.name} 的全部分类`}>
   <header class="mb-8">
-    <h1 class="text-3xl font-bold text-text-primary dark:text-[#E5E6EB] mb-2">全部分类</h1>
+    <h1 class="text-3xl font-bold text-text-primary dark:text-[#F0F0F0] mb-2">全部分类</h1>
     <p class="text-sm text-text-muted dark:text-[#666666]">共 {categories.length} 个分类</p>
   </header>
 
@@ -22,7 +22,7 @@ const posts = (await getCollection('posts')).filter((post) => !post.data.draft &
         >
           <span class="text-2xl leading-none sm:text-3xl">{category.icon || '📁'}</span>
           <span class="min-w-0 w-full sm:w-auto">
-            <span class="block text-xs font-medium text-text-primary dark:text-[#E5E6EB] break-words sm:text-base">
+            <span class="block text-xs font-medium text-text-primary dark:text-[#F0F0F0] break-words sm:text-base">
               {category.name}
             </span>
             <span class="hidden text-xs text-text-muted dark:text-[#666666] line-clamp-1 sm:block">

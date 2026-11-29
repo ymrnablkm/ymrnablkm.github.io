@@ -51,7 +51,7 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
     <meta name="description" content={description} />
     {keywords.length > 0 && <meta name="keywords" content={keywords.join(',')} />}
     {noindex && <meta name="robots" content="noindex, nofollow" />}
-    <meta name="theme-color" content="#165DFF" />
+    <meta name="theme-color" content="#111111" />
 
     <!-- Canonical -->
     <link rel="canonical" href={canonicalUrl} />
@@ -109,7 +109,7 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
     <!-- 预连接 DNS -->
     <link rel="dns-prefetch" href="https://unpkg.com" />
   </head>
-  <body class="bg-white dark:bg-[#121212] text-text-primary dark:text-[#E5E6EB] min-h-screen">
+  <body class="bg-white dark:bg-[#0B0B0B] text-text-primary dark:text-[#F0F0F0] min-h-screen">
     <Navbar />
     <main class="max-w-content mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
       <slot />
@@ -119,10 +119,10 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
     <!-- 回到顶部按钮 -->
     <button
       id="backToTop"
-      class="back-to-top fixed bottom-6 right-6 w-12 h-12 bg-primary text-white rounded-full shadow-lg flex items-center justify-center z-50 hover:bg-primary-dark"
+      class="back-to-top fixed bottom-6 right-6 w-12 h-12 bg-primary text-white dark:text-[#0B0B0B] rounded-full shadow-lg flex items-center justify-center z-50 hover:bg-primary-dark"
       aria-label="回到顶部"
     >
-      <svg class="w-5 h-5 text-[#121212] dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"></path>
       </svg>
     </button>
