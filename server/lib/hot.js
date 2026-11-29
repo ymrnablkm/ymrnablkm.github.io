@@ -3,8 +3,8 @@
 // 规则：
 //   - 每个周期固定 30 天，边界由锚点（北京时间 2026-01-01 00:00）向后推算，与部署时间无关；
 //   - 每期榜单在周期开始后首次被读取（或定时任务触发）时生成一次，生成结果存入 hot_rankings；
-//   - 参与排名的文章：发布时间落在上一周期（本周期开始前 30 天）内，超过 30 天的一律不参与；
-//   - 排序依据：上一周期内的有效阅读量（view_periods，同一访客同一篇每期只计一次）；
+//   - 参与排名的文章：发布时间落在「本次生成榜单时刻」往前 30 天内，超过 30 天的一律不参与；
+//   - 排序依据：同一 30 天窗口内的有效阅读量（不同访客数，同一访客同一期只计一次）；
 //   - 首次生成（hot_rankings 为空）时没有历史周期数据，用文章总阅读数做一次初始化，
 //     之后的每一期都只使用周期阅读量，历史总阅读数照常保留、不受影响。
 
@@ -24,6 +24,7 @@ export const HOT_SCHEMA = [
      PRIMARY KEY (slug, visitor, period_start)
    )`,
   `CREATE INDEX IF NOT EXISTS idx_view_periods_period ON view_periods (period_start, slug)`,
+  `CREATE INDEX IF NOT EXISTS idx_view_periods_created ON view_periods (created_at)`,
   `CREATE TABLE IF NOT EXISTS hot_rankings (
      period_start TEXT PRIMARY KEY,
      period_end TEXT NOT NULL,
@@ -132,15 +133,21 @@ export async function ensureHotRanking(db, { now = new Date(), posts = null } = 
   const totalRow = await db.prepare('SELECT COUNT(*) AS total FROM hot_rankings').first();
   const isFirst = !(totalRow && Number(totalRow.total) > 0);
 
+  // 统计窗口：以「本次生成榜单的时刻」为终点，往前 30 天（含今天）
+  const windowEnd = addDays(toBeijingDate(now), 1);
+  const windowStart = addDays(windowEnd, -HOT_PERIOD_DAYS);
+  const windowStartIso = new Date(Date.parse(`${windowStart}T00:00:00Z`) - BEIJING_OFFSET_MS).toISOString();
+
   let rows;
   if (isFirst) {
     // 首次生成：此前没有周期数据，用历史总阅读数做一次初始化
     rows = ((await db.prepare('SELECT slug, views FROM view_counts').all()).results) || [];
   } else {
+    // 周期阅读量 = 窗口内访问过该文章的不同访客数（同一访客同一期只计一次）
     rows = (
       (await db
-        .prepare('SELECT slug, COUNT(*) AS views FROM view_periods WHERE period_start = ? GROUP BY slug')
-        .bind(period.prevStart)
+        .prepare('SELECT slug, COUNT(DISTINCT visitor) AS views FROM view_periods WHERE created_at >= ? GROUP BY slug')
+        .bind(windowStartIso)
         .all()).results
     ) || [];
   }
@@ -149,7 +156,7 @@ export async function ensureHotRanking(db, { now = new Date(), posts = null } = 
   const items = posts
     .filter((post) => post && post.slug && /^\d{4}-\d{2}-\d{2}/.test(String(post.date || '')))
     .map((post) => ({ ...post, date: String(post.date).slice(0, 10) }))
-    .filter((post) => post.date >= period.prevStart && post.date < period.prevEnd)
+    .filter((post) => post.date >= windowStart && post.date < windowEnd)
     .map((post) => ({
       slug: post.slug,
       title: post.title || post.slug,
