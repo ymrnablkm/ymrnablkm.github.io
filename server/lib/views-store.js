@@ -15,6 +15,8 @@
 //   - D1 读取失败时退回 KV 读取；两者都不可用时返回 null（前端保留原显示，不显示 0）；
 //   - 旧 KV 数据只读不删。
 
+import { HOT_SCHEMA, periodFor, recordPeriodView } from './hot.js';
+
 const MAX_SEEN_HASHES = 5000;
 
 // 访客标识做稳定哈希后再存储，避免原始标识出现在数据库里
@@ -204,7 +206,7 @@ function createD1Store(db, legacyKv) {
 
   const ensureSchema = () => {
     if (!schemaReady) {
-      schemaReady = db.batch(D1_SCHEMA.map((sql) => db.prepare(sql))).catch((error) => {
+      schemaReady = db.batch([...D1_SCHEMA, ...HOT_SCHEMA].map((sql) => db.prepare(sql))).catch((error) => {
         schemaReady = null;
         throw error;
       });
@@ -304,6 +306,12 @@ function createD1Store(db, legacyKv) {
       const changed = Number(hit && hit.meta && hit.meta.changes) || 0;
 
       if (!changed) {
+        // 同一访客此前已计过总数，但新周期仍需计入本期阅读量
+        try {
+          await recordPeriodView(db, { slug, visitor, periodStart: periodFor(new Date()).start, createdAt: now });
+        } catch (error) {
+          /* 周期统计失败不影响总阅读数 */
+        }
         const current = await readCount(slug);
         if (current !== null) return { count: current, counted: false, stored: true };
         const seeded = await seedFromLegacy(slug);
@@ -323,6 +331,13 @@ function createD1Store(db, legacyKv) {
           )
           .bind(slug, now)
           .first();
+
+        try {
+          await recordPeriodView(db, { slug, visitor, periodStart: periodFor(new Date()).start, createdAt: now });
+        } catch (error) {
+          /* 周期统计失败不影响总阅读数 */
+        }
+
         return { count: Number(row && row.views) || 1, counted: true, stored: true };
       } catch (error) {
         // 自增失败时撤销去重标记，保证下次访问还能补记，不会永久漏计
@@ -376,7 +391,7 @@ export async function migrateViewsFromKv(env, { dryRun = false } = {}) {
   if (!db) throw new Error('尚未绑定 D1（VIEWS_DB），无法迁移。');
   if (!env.VIEWS_KV) throw new Error('当前环境没有可读取的旧 KV（VIEWS_KV）。');
 
-  await db.batch(D1_SCHEMA.map((sql) => db.prepare(sql)));
+  await db.batch([...D1_SCHEMA, ...HOT_SCHEMA].map((sql) => db.prepare(sql)));
 
   const legacyItems = await createKvReader(env.VIEWS_KV).all();
   const currentRows = ((await db.prepare('SELECT slug, views FROM view_counts').all()).results) || [];

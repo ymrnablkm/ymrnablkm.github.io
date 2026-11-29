@@ -2,6 +2,7 @@
 import { json, fail, ok, readJson, getCookie, serializeCookie, requestOrigin, isSecureRequest } from './lib/http.js';
 import { createSession, readSession, sessionCookieName, sessionMaxAge, randomToken } from './lib/session.js';
 import { createViewsStore, getViewsStorageInfo, migrateViewsFromKv, parseViewValue } from './lib/views-store.js';
+import { ensureHotRanking } from './lib/hot.js';
 import { createDownloadsStore } from './lib/downloads-store.js';
 import { createLinkcheckStore } from './lib/linkcheck-store.js';
 import { createAnalyticsStore } from './lib/analytics-store.js';
@@ -89,6 +90,23 @@ function matchesImageSignature(ext, base64) {
 // 下载统计公开接口：CORS 与文章可下载性校验（构建时生成的清单）
 const PUBLIC_ORIGINS = ['https://ymrnablkm.github.io', 'https://ymrnablkm-github-io.pages.dev'];
 let downloadManifestCache = { slugs: null, at: 0 };
+
+// 热门排行需要文章发布日期：读取构建产物 hot-manifest.json，5 分钟内复用
+let hotManifestCache = { posts: null, at: 0 };
+async function loadHotManifest(request) {
+  const now = Date.now();
+  if (hotManifestCache.posts && now - hotManifestCache.at < 5 * 60 * 1000) return hotManifestCache.posts;
+  try {
+    const response = await fetch(new URL('/hot-manifest.json', request.url));
+    if (response.ok) {
+      const data = await response.json();
+      if (data && Array.isArray(data.posts)) hotManifestCache = { posts: data.posts, at: now };
+    }
+  } catch (error) {
+    /* 清单获取失败时返回上一次结果（可能为空，此时本轮不生成榜单） */
+  }
+  return hotManifestCache.posts;
+}
 
 function publicCorsHeaders(request) {
   const origin = request.headers.get('origin') || '';
@@ -739,23 +757,42 @@ export async function handleApi(request, env, store) {
       return fail('方法不允许', 405);
     }
 
-    // ---------- 热门排行（公开接口，按浏览量倒序，支持跨域） ----------
+    // ---------- 热门排行（公开接口，30 天一期，榜单快照持久化在 D1） ----------
+    // 榜单只在周期开始后生成一次，之后所有访问都读取同一份已保存的结果；
+    // 生成时机：周期内首次请求，或 .github/workflows/hot-roll.yml 定时触发（见 hot/roll）。
     if (path === 'hot' && method === 'GET') {
-      const allowedOrigins = [
-        'https://ymrnablkm.github.io',
-        'https://ymrnablkm-github-io.pages.dev',
-      ];
-      const origin = request.headers.get('origin') || '';
-      const corsHeaders = origin && allowedOrigins.includes(origin)
-        ? {
-            'Access-Control-Allow-Origin': origin,
-            'Access-Control-Allow-Methods': 'GET, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type',
-            'Access-Control-Allow-Credentials': 'true',
-            'Access-Control-Max-Age': '86400',
-          }
-        : {};
+      const corsHeaders = publicCorsHeaders(request);
+      const db = env && (env.VIEWS_DB || env.STATS_DB);
 
+      if (db) {
+        try {
+          const posts = await loadHotManifest(request);
+          const result = await ensureHotRanking(db, { posts });
+          return json(
+            {
+              ok: true,
+              period: {
+                start: result.period.start,
+                end: result.period.end,
+                nextUpdate: result.period.nextUpdate,
+                days: result.period.days,
+                mode: result.mode,
+                generatedAt: result.generatedAt,
+              },
+              items: result.items,
+            },
+            200,
+            {
+              ...corsHeaders,
+              'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+            }
+          );
+        } catch (error) {
+          /* D1 暂时不可用时退回实时统计，保证首页模块不空白 */
+        }
+      }
+
+      // 兜底：未绑定 D1（或 D1 读取失败）时，按历史累计阅读数实时排序
       const viewsStore = createViewsStore(env);
       const counts = await viewsStore.getAllViewCounts();
       counts.sort((a, b) => b.views - a.views);
@@ -763,10 +800,49 @@ export async function handleApi(request, env, store) {
       const rawLimit = parseInt(url.searchParams.get('limit') || '', 10);
       const limit = Math.min(Math.max(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 200, 1), 500);
 
-      return json({ ok: true, items: counts.slice(0, limit) }, 200, {
+      return json({ ok: true, period: null, items: counts.slice(0, limit) }, 200, {
         ...corsHeaders,
         'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
       });
+    }
+
+    // ---------- 热门排行定时更新入口（公开、幂等：只在周期到期时生成新一期） ----------
+    if (path === 'hot/roll' && (method === 'GET' || method === 'POST')) {
+      const corsHeaders = publicCorsHeaders(request);
+      if (method === 'OPTIONS') return json({ ok: true }, 204, corsHeaders);
+      if (!allowPublicRequest('hot-roll', 30)) {
+        return json({ ok: true, skipped: true, reason: '限流：稍后自动重试' }, 200, corsHeaders);
+      }
+
+      const db = env && (env.VIEWS_DB || env.STATS_DB);
+      if (!db) return json({ ok: true, skipped: true, reason: '未绑定 D1' }, 200, corsHeaders);
+
+      try {
+        const posts = await loadHotManifest(request);
+        const result = await ensureHotRanking(db, { posts });
+        return json(
+          {
+            ok: true,
+            generated: result.generated,
+            pending: Boolean(result.pending),
+            period: {
+              start: result.period.start,
+              end: result.period.end,
+              nextUpdate: result.period.nextUpdate,
+              days: result.period.days,
+              mode: result.mode,
+            },
+            count: result.items.length,
+          },
+          200,
+          { ...corsHeaders, 'Cache-Control': 'no-store' }
+        );
+      } catch (error) {
+        return json({ ok: false, error: String((error && error.message) || error) }, 200, {
+          ...corsHeaders,
+          'Cache-Control': 'no-store',
+        });
+      }
     }
 
     // ---------- 下载点击统计上报（公开接口：只记录，不返回任何统计数据） ----------

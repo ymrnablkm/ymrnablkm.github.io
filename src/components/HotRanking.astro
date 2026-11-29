@@ -16,7 +16,7 @@ const MAX = 10;
 <section>
   <div class="flex items-center justify-between mb-4">
     <h2 class="text-xl font-semibold text-text-primary dark:text-[#E5E6EB]">热门排行</h2>
-    <span class="text-xs text-text-muted dark:text-[#666666]">按阅读数实时更新</span>
+    <span id="hotRankPeriod" class="text-xs text-text-muted dark:text-[#666666]">每 30 天更新一期</span>
   </div>
 
   <div class="rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] px-2 py-1 sm:px-4 sm:py-2">
@@ -46,39 +46,28 @@ const MAX = 10;
     var listEl = document.getElementById('hotRankList');
     var loadingEl = document.getElementById('hotRankLoading');
     var emptyEl = document.getElementById('hotRankEmpty');
+    var periodEl = document.getElementById('hotRankPeriod');
     if (!listEl) return;
 
     var MAX = 10;
-    var items = Array.prototype.slice.call(listEl.querySelectorAll('[data-hot-slug]'));
-    if (!items.length) {
-      if (loadingEl) loadingEl.classList.add('hidden');
-      if (emptyEl) emptyEl.classList.remove('hidden');
-      return;
-    }
-
-    var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
-    var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
-    var apiBase = isGitHubPages ? CF_DOMAIN : '';
-
-    var entries = items.map(function (li) {
-      var slug = li.getAttribute('data-hot-slug') || '';
+    var entries = Array.prototype.slice.call(listEl.querySelectorAll('[data-hot-slug]')).map(function (li) {
       return {
         li: li,
-        slug: slug,
+        slug: li.getAttribute('data-hot-slug') || '',
         pinned: li.getAttribute('data-hot-pinned') === '1',
         num: li.querySelector('.hot-rank-num'),
         flame: li.querySelector('.hot-rank-flame'),
       };
     });
 
-    // 先用本机缓存的阅读数参与排序，接口返回后再覆盖，减少等待感
-    var views = {};
+    var bySlug = {};
     entries.forEach(function (entry) {
-      try {
-        var cached = parseInt(localStorage.getItem('ay_views_' + entry.slug) || '0', 10);
-        if (cached > 0) views[entry.slug] = cached;
-      } catch (e) {}
+      if (entry.slug) bySlug[entry.slug] = entry;
     });
+
+    var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
+    var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
+    var apiBase = isGitHubPages ? CF_DOMAIN : '';
 
     function applyRank(entry, index) {
       if (entry.num) entry.num.textContent = String(index + 1);
@@ -89,7 +78,55 @@ const MAX = 10;
       }
     }
 
-    function render() {
+    function finish(shown, emptyText) {
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (emptyEl) {
+        emptyEl.textContent = emptyText;
+        emptyEl.classList.toggle('hidden', shown > 0);
+      }
+    }
+
+    // 本期榜单：完全按服务端已生成的顺序展示，只显示清单内的文章
+    function renderSnapshot(list) {
+      entries.forEach(function (entry) {
+        entry.li.classList.add('hidden');
+      });
+
+      // 榜内置顶只在本期榜单内提前，不能突破 30 天参与规则
+      var ordered = list.slice().sort(function (a, b) {
+        var pa = bySlug[a.slug] && bySlug[a.slug].pinned ? 1 : 0;
+        var pb = bySlug[b.slug] && bySlug[b.slug].pinned ? 1 : 0;
+        return pb - pa;
+      });
+
+      var shown = 0;
+      ordered.forEach(function (item) {
+        if (shown >= MAX || !item || typeof item.slug !== 'string') return;
+        var entry = bySlug[item.slug];
+        if (!entry) return;
+        entry.li.classList.remove('hidden');
+        applyRank(entry, shown);
+        listEl.appendChild(entry.li);
+        shown += 1;
+      });
+
+      finish(shown, '本期暂无符合条件的文章');
+    }
+
+    // 兼容：未绑定 D1 时接口返回实时累计阅读数
+    function renderLegacy(list) {
+      var views = {};
+      entries.forEach(function (entry) {
+        try {
+          var cached = parseInt(localStorage.getItem('ay_views_' + entry.slug) || '0', 10);
+          if (cached > 0) views[entry.slug] = cached;
+        } catch (e) {}
+      });
+      list.forEach(function (item) {
+        if (!item || typeof item.slug !== 'string') return;
+        views[item.slug] = typeof item.views === 'number' ? item.views : 0;
+      });
+
       var sorted = entries.slice().sort(function (a, b) {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return (views[b.slug] || 0) - (views[a.slug] || 0);
@@ -105,26 +142,27 @@ const MAX = 10;
         }
       });
 
-      if (loadingEl) loadingEl.classList.add('hidden');
-      if (emptyEl && sorted.length === 0) emptyEl.classList.remove('hidden');
+      finish(sorted.length, '还没有阅读数据');
     }
-
-    render();
 
     fetch(apiBase + '/api/hot', { credentials: isGitHubPages ? 'omit' : 'same-origin' })
       .then(function (response) { return response.json(); })
       .then(function (data) {
-        if (!data || !Array.isArray(data.items)) return;
-        data.items.forEach(function (item) {
-          if (!item || typeof item.slug !== 'string') return;
-          var count = typeof item.views === 'number' ? item.views : 0;
-          views[item.slug] = count;
-          try { localStorage.setItem('ay_views_' + item.slug, String(count)); } catch (e) {}
-        });
-        render();
+        if (!data || !Array.isArray(data.items)) {
+          finish(0, '榜单暂时无法加载');
+          return;
+        }
+        if (data.period) {
+          if (periodEl && data.period.nextUpdate) {
+            periodEl.textContent = '每 30 天更新一期 · 下次更新 ' + data.period.nextUpdate;
+          }
+          renderSnapshot(data.items);
+          return;
+        }
+        renderLegacy(data.items);
       })
       .catch(function () {
-        /* 接口失败时保留本机缓存排序结果 */
+        finish(0, '榜单暂时无法加载');
       });
   })();
 </script>

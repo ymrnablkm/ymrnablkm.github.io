@@ -1,0 +1,18 @@
+name: Hot ranking rollover
+
+# 热门排行每 30 天换一期：每小时请求一次幂等接口，
+# 接口内部按北京时间判断周期是否到期，未到期时不做任何写入。
+on:
+  schedule:
+    - cron: '5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  roll:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Roll hot ranking if due
+        run: |
+          echo "调用热门排行更新接口…"
+          curl -fsS -m 60 -X POST https://ymrnablkm-github-io.pages.dev/api/hot/roll
+          echo ""
