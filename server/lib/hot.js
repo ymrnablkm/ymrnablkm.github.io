@@ -143,7 +143,9 @@ export async function ensureHotRanking(db, { now = new Date(), posts = null } = 
     };
   }
 
-  const start = latest ? latest.period_end : periodFor(now).start;
+  let start = latest ? latest.period_end : periodFor(now).start;
+  // 若站点长期没有访问，落后超过一个月时直接对齐到当月，避免逐次补期
+  if (start < periodFor(now).start) start = periodFor(now).start;
   const end = addMonths(start, 1);
   const isFirst = !latest;
 
