@@ -1,16 +1,17 @@
-// 热门排行：30 天一期，按北京时间对齐，榜单结果持久化在 D1
+// 热门排行：自然月周期，每月 1 号（北京时间 00:00）换期，榜单结果持久化在 D1
 //
 // 规则：
-//   - 每个周期固定 30 天，边界由锚点（北京时间 2026-01-01 00:00）向后推算，与部署时间无关；
-//   - 每期榜单在周期开始后首次被读取（或定时任务触发）时生成一次，生成结果存入 hot_rankings；
-//   - 参与排名的文章：发布时间落在「本次生成榜单时刻」往前 30 天内，超过 30 天的一律不参与；
-//   - 排序依据：同一 30 天窗口内的有效阅读量（不同访客数，同一访客同一期只计一次）；
+//   - 换期时刻：每月 1 号 00:00（UTC+8）。一期内所有访问者读取的都是同一份已生成的榜单；
+//   - 首期由第一次生成时创建，按需求有效期至下一个月的 1 号之后（生产环境由数据行记录为准）；
+//   - 每期榜单在换期时刻由定时任务（/api/hot/roll）或换期后首次访问生成一次，结果写入 hot_rankings；
+//   - 参与排名的文章：生成月份往前第二个自然月内发布（即排除上一个自然月及更早发布的文章）；
+//   - 排序依据：同一自然月窗口内的有效阅读量（不同访客数，同一访客同一期只计一次）；
 //   - 首次生成（hot_rankings 为空）时没有历史周期数据，用文章总阅读数做一次初始化，
-//     之后的每一期都只使用周期阅读量，历史总阅读数照常保留、不受影响。
+//     之后每期只使用周期阅读量；历史总阅读数照常保留、不受影响。
 
-export const HOT_PERIOD_DAYS = 30;
 export const HOT_LIMIT = 10;
-export const HOT_ANCHOR = '2026-01-01';
+// 首次生成时的参与窗口（最近 30 天）
+const BOOTSTRAP_WINDOW_DAYS = 30;
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,25 +45,32 @@ function dayIndex(dateString) {
   return Math.floor(Date.parse(`${dateString}T00:00:00Z`) / DAY_MS);
 }
 
+function daysBetween(from, to) {
+  return dayIndex(to) - dayIndex(from);
+}
+
 export function addDays(dateString, days) {
   return new Date((dayIndex(dateString) + days) * DAY_MS).toISOString().slice(0, 10);
 }
 
-// 当前周期：start/end 为北京时间日期，prevStart/prevEnd 为用于排名统计的上一周期
+// 自然月首日（YYYY-MM-01）
+export function monthStartOf(dateString) {
+  return `${String(dateString).slice(0, 7)}-01`;
+}
+
+export function addMonths(dateString, months) {
+  const [year, month] = monthStartOf(dateString).split('-').map(Number);
+  const index = year * 12 + (month - 1) + months;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = ((index % 12) + 12) % 12 + 1;
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+}
+
+// 当前所属自然月（北京时间）
 export function periodFor(now = new Date()) {
-  const today = toBeijingDate(now);
-  const offset = dayIndex(today) - dayIndex(HOT_ANCHOR);
-  const index = Math.floor(offset / HOT_PERIOD_DAYS);
-  const start = addDays(HOT_ANCHOR, index * HOT_PERIOD_DAYS);
-  const end = addDays(start, HOT_PERIOD_DAYS);
-  return {
-    start,
-    end,
-    nextUpdate: end,
-    prevStart: addDays(start, -HOT_PERIOD_DAYS),
-    prevEnd: start,
-    days: HOT_PERIOD_DAYS,
-  };
+  const start = monthStartOf(toBeijingDate(now));
+  const end = addMonths(start, 1);
+  return { start, end, nextUpdate: end, days: daysBetween(start, end) };
 }
 
 // 记录周期阅读量：同一访客同一篇文章，每期只计一次
@@ -103,40 +111,50 @@ function byNewest(a, b) {
   return a.date < b.date ? 1 : -1;
 }
 
-// 生成/读取当前周期榜单
+function beijingMidnightIso(dateString) {
+  return new Date(Date.parse(`${dateString}T00:00:00Z`) - BEIJING_OFFSET_MS).toISOString();
+}
+
+function shapePeriod(start, end) {
+  return { start, end, nextUpdate: end, days: daysBetween(start, end) };
+}
+
+// 生成/读取当前有效榜单
 // posts: [{ slug, title, date: 'YYYY-MM-DD' }]，由构建产物 hot-manifest.json 提供
 export async function ensureHotRanking(db, { now = new Date(), posts = null } = {}) {
   await ensureHotSchema(db);
-  const period = periodFor(now);
+  const today = toBeijingDate(now);
 
-  const saved = await db
-    .prepare('SELECT period_start, period_end, generated_at, mode, items FROM hot_rankings WHERE period_start = ?')
-    .bind(period.start)
+  const latest = await db
+    .prepare(
+      'SELECT period_start, period_end, generated_at, mode, items FROM hot_rankings ORDER BY period_start DESC LIMIT 1'
+    )
     .first();
 
-  if (saved) {
+  // 未到换期时间：直接返回上一期已生成的榜单，任何人都不会改变它
+  if (latest && today < latest.period_end) {
     return {
       generated: false,
       pending: false,
-      period: { ...period, nextUpdate: saved.period_end },
-      mode: saved.mode || 'period',
-      generatedAt: saved.generated_at,
-      items: parseItems(saved.items),
+      period: shapePeriod(latest.period_start, latest.period_end),
+      mode: latest.mode || 'period',
+      generatedAt: latest.generated_at,
+      items: parseItems(latest.items),
     };
   }
 
-  // 没有文章清单时无法判断发布时间是否在 30 天内，先不落库，下次请求再试
+  const start = latest ? latest.period_end : periodFor(now).start;
+  const end = addMonths(start, 1);
+  const isFirst = !latest;
+
+  // 没有文章清单时无法判断发布时间，先不落库，下次请求再试
   if (!Array.isArray(posts)) {
-    return { generated: false, pending: true, period, mode: '', generatedAt: '', items: [] };
+    return { generated: false, pending: true, period: shapePeriod(start, end), mode: '', generatedAt: '', items: [] };
   }
 
-  const totalRow = await db.prepare('SELECT COUNT(*) AS total FROM hot_rankings').first();
-  const isFirst = !(totalRow && Number(totalRow.total) > 0);
-
-  // 统计窗口：以「本次生成榜单的时刻」为终点，往前 30 天（含今天）
-  const windowEnd = addDays(toBeijingDate(now), 1);
-  const windowStart = addDays(windowEnd, -HOT_PERIOD_DAYS);
-  const windowStartIso = new Date(Date.parse(`${windowStart}T00:00:00Z`) - BEIJING_OFFSET_MS).toISOString();
+  // 参与排名的窗口：生成月份往前第二个自然月（即排除上一个自然月内发布的文章）
+  const poolStart = isFirst ? addDays(today, 1 - BOOTSTRAP_WINDOW_DAYS) : addMonths(start, -2);
+  const poolEnd = isFirst ? addDays(today, 1) : addMonths(start, -1);
 
   let rows;
   if (isFirst) {
@@ -146,8 +164,10 @@ export async function ensureHotRanking(db, { now = new Date(), posts = null } = 
     // 周期阅读量 = 窗口内访问过该文章的不同访客数（同一访客同一期只计一次）
     rows = (
       (await db
-        .prepare('SELECT slug, COUNT(DISTINCT visitor) AS views FROM view_periods WHERE created_at >= ? GROUP BY slug')
-        .bind(windowStartIso)
+        .prepare(
+          'SELECT slug, COUNT(DISTINCT visitor) AS views FROM view_periods WHERE created_at >= ? AND created_at < ? GROUP BY slug'
+        )
+        .bind(beijingMidnightIso(poolStart), beijingMidnightIso(poolEnd))
         .all()).results
     ) || [];
   }
@@ -156,7 +176,7 @@ export async function ensureHotRanking(db, { now = new Date(), posts = null } = 
   const items = posts
     .filter((post) => post && post.slug && /^\d{4}-\d{2}-\d{2}/.test(String(post.date || '')))
     .map((post) => ({ ...post, date: String(post.date).slice(0, 10) }))
-    .filter((post) => post.date >= windowStart && post.date < windowEnd)
+    .filter((post) => post.date >= poolStart && post.date < poolEnd)
     .map((post) => ({
       slug: post.slug,
       title: post.title || post.slug,
@@ -175,19 +195,19 @@ export async function ensureHotRanking(db, { now = new Date(), posts = null } = 
       `INSERT OR IGNORE INTO hot_rankings (period_start, period_end, generated_at, mode, items)
        VALUES (?, ?, ?, ?, ?)`
     )
-    .bind(period.start, period.end, generatedAt, mode, JSON.stringify(items))
+    .bind(start, end, generatedAt, mode, JSON.stringify(items))
     .run();
 
   // 并发请求时以先落库的为准
   const finalRow = await db
     .prepare('SELECT period_end, generated_at, mode, items FROM hot_rankings WHERE period_start = ?')
-    .bind(period.start)
+    .bind(start)
     .first();
 
   return {
     generated: true,
     pending: false,
-    period: { ...period, nextUpdate: (finalRow && finalRow.period_end) || period.end },
+    period: shapePeriod(start, (finalRow && finalRow.period_end) || end),
     mode: (finalRow && finalRow.mode) || mode,
     generatedAt: (finalRow && finalRow.generated_at) || generatedAt,
     items: parseItems(finalRow && finalRow.items ? finalRow.items : JSON.stringify(items)),
