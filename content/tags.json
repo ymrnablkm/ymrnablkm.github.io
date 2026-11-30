@@ -3,10 +3,5 @@
     "id": "tools",
     "name": "工具",
     "slug": "tools"
-  },
-  {
-    "id": "vscode",
-    "name": "VS Code",
-    "slug": "vscode"
   }
 ]
