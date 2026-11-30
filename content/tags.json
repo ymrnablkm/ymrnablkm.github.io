@@ -1,10 +1,5 @@
 [
   {
-    "id": "aliyun-pan",
-    "name": "阿里云盘",
-    "slug": "aliyun-pan"
-  },
-  {
     "id": "tools",
     "name": "工具",
     "slug": "tools"
