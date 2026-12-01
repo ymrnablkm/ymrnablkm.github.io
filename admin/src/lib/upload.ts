@@ -21,7 +21,7 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
 
 export async function compressImage(file: File): Promise<{ dataUrl: string; ext: string }> {
   const type = file.type || '';
-  if (type === 'image/gif' || type === 'image/svg+xml' || file.size < 300 * 1024) {
+  if (type === 'image/gif' || type === 'image/svg+xml') {
     return { dataUrl: await fileToDataUrl(file), ext: (file.name.split('.').pop() || 'png').toLowerCase() };
   }
 

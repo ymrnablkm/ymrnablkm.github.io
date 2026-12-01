@@ -16,7 +16,7 @@ const MAX = 10;
 <section>
   <div class="flex items-center justify-between mb-4">
     <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0]">热门排行</h2>
-    <span id="hotRankPeriod" class="text-xs text-text-muted dark:text-[#666666]">每月 1 号更新一期</span>
+    <span id="hotRankPeriod" class="text-xs text-text-muted dark:text-[#666666]">榜单按周期更新</span>
   </div>
 
   <div class="rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] px-2 py-1 sm:px-4 sm:py-2">
@@ -154,7 +154,7 @@ const MAX = 10;
         }
         if (data.period) {
           if (periodEl && data.period.nextUpdate) {
-            periodEl.textContent = '每月 1 号更新一期 · 下次更新 ' + data.period.nextUpdate;
+            periodEl.textContent = data.period.start && data.period.end ? '本期 ' + data.period.start + ' 至 ' + data.period.end + ' · 下次更新 ' + data.period.nextUpdate : '下次更新 ' + data.period.nextUpdate;
           }
           renderSnapshot(data.items);
           return;
