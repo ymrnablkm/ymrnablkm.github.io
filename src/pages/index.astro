@@ -115,7 +115,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
                 </div>
               ) : (
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {list.map((post) => <PostCard post={post} showPinned={pinnedHome(post)} />)}
+                  {list.map((post, i) => <PostCard post={post} showPinned={pinnedHome(post)} eager={i < 3} />)}
                 </div>
               )}
             </section>
@@ -131,7 +131,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
           <section>
             <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-4">{module.title}</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {list.map((post) => <PostCard post={post} showPinned={pinnedHome(post)} />)}
+              {list.map((post, i) => <PostCard post={post} showPinned={pinnedHome(post)} eager={i < 3} />)}
             </div>
           </section>
         );
@@ -144,7 +144,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
           <section>
             <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-4">{module.title}</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {list.map((post) => <PostCard post={post} showPinned={pinnedHome(post)} />)}
+              {list.map((post, i) => <PostCard post={post} showPinned={pinnedHome(post)} eager={i < 3} />)}
             </div>
           </section>
         );

@@ -4,11 +4,12 @@ import { categoryBySlug } from '../lib/site';
 
 interface Props {
   post: CollectionEntry<'posts'>;
+  eager?: boolean;
   /** 是否显示置顶标识；不传时沿用旧字段 pinned 的行为 */
   showPinned?: boolean;
 }
 
-const { post, showPinned } = Astro.props;
+const { post, showPinned, eager = false } = Astro.props;
 const pinned = showPinned === undefined ? Boolean(post.data.pinned) : showPinned;
 const category = post.data.category ? categoryBySlug(post.data.category) : undefined;
 
@@ -60,7 +61,7 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
               src={bodyImages[0]}
               alt={post.data.title}
               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              loading="lazy"
+              loading={eager ? 'eager' : 'lazy'}
               decoding="async"
               onerror="this.style.visibility='hidden'"
             />
@@ -75,7 +76,7 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
                   src={src}
                   alt={post.data.title}
                   class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  loading="lazy"
+                  loading={eager ? 'eager' : 'lazy'}
               decoding="async"
                   onerror="this.style.visibility='hidden'"
                 />
@@ -92,7 +93,7 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
                   src={src}
                   alt={post.data.title}
                   class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  loading="lazy"
+                  loading={eager ? 'eager' : 'lazy'}
               decoding="async"
                   onerror="this.style.visibility='hidden'"
                 />
@@ -107,7 +108,7 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
               src={coverImage}
               alt={post.data.title}
               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              loading="lazy"
+              loading={eager ? 'eager' : 'lazy'}
               decoding="async"
               onerror="this.style.visibility='hidden'"
             />
