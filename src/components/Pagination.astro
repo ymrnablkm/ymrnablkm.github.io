@@ -7,7 +7,11 @@ interface Props {
 
 const { currentPage, lastPage, basePath } = Astro.props;
 const href = (page: number) => (page === 1 ? basePath : `${basePath}/${page}`);
-const pages = Array.from({ length: lastPage }, (_, index) => index + 1);
+// 最多显示 3 个数字页码；超过 3 页时显示「1 2 3 … 最后一页」
+const pages: Array<number | 'ellipsis'> =
+  lastPage <= 3
+    ? Array.from({ length: lastPage }, (_, index) => index + 1)
+    : [1, 2, 3, 'ellipsis', lastPage];
 // 项目未启用 tailwind.config 自定义色，这里使用显式中性色值，保持黑白灰
 const hoverable =
   'text-text-secondary dark:text-[#A6A6A6] hover:border-[#111111] hover:text-[#111111] dark:hover:border-[#F2F2F2] dark:hover:text-[#F2F2F2]';
@@ -27,19 +31,23 @@ const hoverable =
       上一页
     </a>
 
-    {pages.map((page) => (
-      <a
-        href={href(page)}
-        class={`min-w-9 text-center px-3 py-2 text-sm rounded-lg border transition-colors ${
-          page === currentPage
-            ? 'border-[#111111] bg-[#111111] text-white dark:border-[#F2F2F2] dark:bg-transparent dark:text-[#F2F2F2]'
-            : `border-surface-border dark:border-[#333333] ${hoverable}`
-        }`}
-        aria-current={page === currentPage ? 'page' : undefined}
-      >
-        {page}
-      </a>
-    ))}
+    {pages.map((page) =>
+      page === 'ellipsis' ? (
+        <span class="px-1 text-sm text-text-muted dark:text-[#666666]" aria-hidden="true">…</span>
+      ) : (
+        <a
+          href={href(page)}
+          class={`min-w-9 text-center px-3 py-2 text-sm rounded-lg border transition-colors ${
+            page === currentPage
+              ? 'border-[#111111] bg-[#111111] text-white dark:border-[#F2F2F2] dark:bg-transparent dark:text-[#F2F2F2]'
+              : `border-surface-border dark:border-[#333333] ${hoverable}`
+          }`}
+          aria-current={page === currentPage ? 'page' : undefined}
+        >
+          {page}
+        </a>
+      )
+    )}
 
     <a
       href={href(Math.min(lastPage, currentPage + 1))}
