@@ -154,7 +154,7 @@ const MAX = 10;
         }
         if (data.period) {
           if (periodEl && data.period.nextUpdate) {
-            periodEl.textContent = data.period.start && data.period.end ? '本期 ' + data.period.start + ' 至 ' + data.period.end + ' · 下次更新 ' + data.period.nextUpdate : '下次更新 ' + data.period.nextUpdate;
+            periodEl.textContent = '下次更新 ' + data.period.nextUpdate;
           }
           renderSnapshot(data.items);
           return;
