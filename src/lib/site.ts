@@ -106,6 +106,20 @@ export const site: SiteSettings = {
 
 export const allCategories: Category[] = Array.isArray(categoriesData) ? (categoriesData as Category[]) : [];
 
+// 临时关闭的板块：保留分类入口并展示维护页，数据与文章全部保留但不在前台展示
+export const CLOSED_CATEGORY_SLUGS: string[] = ['老司机'];
+
+export function isCategoryClosed(slug?: string | null) {
+  return Boolean(slug) && CLOSED_CATEGORY_SLUGS.includes(String(slug));
+}
+
+type VisiblePost = { data: { draft?: boolean; offline?: boolean; category?: string } };
+
+// 前台可见文章：排除草稿、已下架以及已关闭板块内的文章
+export function isPostVisible(post: VisiblePost) {
+  return !post.data.draft && !post.data.offline && !isCategoryClosed(post.data.category);
+}
+
 export const categories: Category[] = allCategories
   .filter((item) => item.visible)
   .sort((a, b) => a.order - b.order);

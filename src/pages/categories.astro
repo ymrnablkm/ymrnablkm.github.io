@@ -1,9 +1,9 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { getCollection } from 'astro:content';
-import { categories, site } from '../lib/site';
+import { categories, site, isPostVisible, isCategoryClosed } from '../lib/site';
 
-const posts = (await getCollection('posts')).filter((post) => !post.data.draft && !post.data.offline);
+const posts = (await getCollection('posts')).filter(isPostVisible);
 ---
 
 <Layout title="全部分类" description={`${site.name} 的全部分类`}>
@@ -26,7 +26,7 @@ const posts = (await getCollection('posts')).filter((post) => !post.data.draft &
               {category.name}
             </span>
             <span class="hidden text-xs text-text-muted dark:text-[#666666] line-clamp-1 sm:block">
-              {category.description || `${count} 篇文章`}
+              {isCategoryClosed(category.slug) ? '维护中' : category.description || `${count} 篇文章`}
             </span>
           </span>
         </a>

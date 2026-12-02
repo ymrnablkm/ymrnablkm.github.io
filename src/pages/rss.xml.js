@@ -1,5 +1,5 @@
 import { getCollection } from 'astro:content';
-import { site } from '../lib/site';
+import { site, isPostVisible } from '../lib/site';
 
 function escapeXml(value) {
   return String(value || '')
@@ -13,7 +13,7 @@ function escapeXml(value) {
 export async function GET() {
   const base = (site.domain || 'https://example.com').replace(/\/$/, '');
   const posts = (await getCollection('posts'))
-    .filter((post) => !post.data.draft && !post.data.offline)
+    .filter(isPostVisible)
     .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 
   const items = posts

@@ -3,7 +3,7 @@ import Layout from '../../../layouts/Layout.astro';
 import PostCard from '../../../components/PostCard.astro';
 import Pagination from '../../../components/Pagination.astro';
 import { getCollection } from 'astro:content';
-import { categories } from '../../../lib/site';
+import { categories, isPostVisible, isCategoryClosed } from '../../../lib/site';
 
 export async function getStaticPaths({ paginate }) {
   // 分类页只读取「分类置顶」；两个新字段都未写入时按旧 pinned 的原行为处理
@@ -13,14 +13,16 @@ export async function getStaticPaths({ paginate }) {
     return hasNewFields ? Boolean(data.pinnedCategory) : Boolean(data.pinned);
   };
   const allPosts = (await getCollection('posts'))
-    .filter((post) => !post.data.draft && !post.data.offline)
+    .filter(isPostVisible)
     .sort((a, b) => {
       if (pinnedCategory(a) !== pinnedCategory(b)) return pinnedCategory(a) ? -1 : 1;
       return b.data.date.getTime() - a.data.date.getTime();
     });
 
   return categories.flatMap((category) => {
-    const posts = allPosts.filter((post) => post.data.category === category.slug);
+    const posts = isCategoryClosed(category.slug)
+      ? []
+      : allPosts.filter((post) => post.data.category === category.slug);
     return paginate(posts, {
       pageSize: 6,
       params: { slug: category.slug },
@@ -31,12 +33,13 @@ export async function getStaticPaths({ paginate }) {
 
 const { category, page } = Astro.props;
 const posts = page.data;
+const closed = isCategoryClosed(category.slug);
 ---
 
 <Layout
-  title={category.seoTitle || category.name}
-  description={category.seoDescription || category.description}
-  noindex={!category.visible}
+  title={closed ? `${category.name} - 维护中` : category.seoTitle || category.name}
+  description={closed ? '该板块正在维护中，暂时无法访问。' : category.seoDescription || category.description}
+  noindex={closed || !category.visible}
 >
   <header class="mb-8">
     <nav class="flex items-center gap-2 text-sm text-text-muted dark:text-[#666666] mb-4">
@@ -47,11 +50,29 @@ const posts = page.data;
     <h1 class="text-3xl font-bold text-text-primary dark:text-[#F0F0F0] mb-2">
       {category.icon} {category.name}
     </h1>
-    <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">{category.description}</p>
-    <p class="text-xs text-text-muted dark:text-[#666666] mt-2">共 {page.total} 篇文章</p>
+    {closed ? (
+      <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">该板块正在维护，暂时无法访问。</p>
+    ) : (
+      <>
+        <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">{category.description}</p>
+        <p class="text-xs text-text-muted dark:text-[#666666] mt-2">共 {page.total} 篇文章</p>
+      </>
+    )}
   </header>
 
-  {page.total === 0 ? (
+  {closed ? (
+    <div class="rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] px-6 py-16 text-center">
+      <div class="text-5xl mb-4">🚧</div>
+      <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-2">板块维护中</h2>
+      <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">该板块已暂时关闭，请稍后再来看看。</p>
+      <a
+        href="/posts"
+        class="inline-flex items-center gap-2 mt-6 px-5 py-2.5 rounded-lg bg-primary text-white dark:text-[#0B0B0B] text-sm font-medium hover:bg-primary-dark transition-colors"
+      >
+        先去看看其他文章
+      </a>
+    </div>
+  ) : page.total === 0 ? (
     <div class="text-center py-20 text-text-muted dark:text-[#666666]">
       <div class="text-5xl mb-3">📂</div>
       <p>这个分类下还没有文章</p>

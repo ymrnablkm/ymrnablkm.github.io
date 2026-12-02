@@ -3,7 +3,7 @@ import Layout from '../../layouts/Layout.astro';
 import PostCard from '../../components/PostCard.astro';
 import Pagination from '../../components/Pagination.astro';
 import { getCollection } from 'astro:content';
-import { site, categoryBySlug } from '../../lib/site';
+import { site, categoryBySlug, isPostVisible } from '../../lib/site';
 
 // 列表排序保持原规则：旧置顶优先，其次按发布时间倒序
 function sortPosts<T extends { data: any }>(posts: T[]) {
@@ -15,7 +15,7 @@ function sortPosts<T extends { data: any }>(posts: T[]) {
 
 export async function getStaticPaths({ paginate }) {
   const allPosts = (await getCollection('posts'))
-    .filter((post) => !post.data.draft && !post.data.offline)
+    .filter(isPostVisible)
     .sort((a, b) => {
       if (Boolean(a.data.pinned) !== Boolean(b.data.pinned)) return a.data.pinned ? -1 : 1;
       return b.data.date.getTime() - a.data.date.getTime();
@@ -38,7 +38,7 @@ function toPlainText(markdown: string) {
 const { page } = Astro.props;
 const posts = page.data;
 
-const searchIndex = sortPosts((await getCollection('posts')).filter((post) => !post.data.draft && !post.data.offline)).map((post) => ({
+const searchIndex = sortPosts((await getCollection('posts')).filter(isPostVisible)).map((post) => ({
   t: post.data.title,
   u: `/posts/${post.id}`,
   d: post.data.description || '',

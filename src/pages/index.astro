@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import PostCard from '../components/PostCard.astro';
 import HotRanking from '../components/HotRanking.astro';
 import { getCollection } from 'astro:content';
-import { site, home, categories } from '../lib/site';
+import { site, home, categories, isPostVisible, isCategoryClosed } from '../lib/site';
 
 const allPosts = await getCollection('posts');
 
@@ -15,7 +15,7 @@ const pinnedHome = (post: (typeof allPosts)[number]) => {
 };
 
 const posts = allPosts
-  .filter((post) => !post.data.draft && !post.data.offline)
+  .filter(isPostVisible)
   .sort((a, b) => {
     if (pinnedHome(a) !== pinnedHome(b)) return pinnedHome(a) ? -1 : 1;
     return b.data.date.getTime() - a.data.date.getTime();
@@ -65,7 +65,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
       <p class="text-lg text-text-secondary dark:text-[#A6A6A6] mb-2">{heroSubtitle}</p>
       {site.intro && <p class="text-sm text-text-muted dark:text-[#666666] max-w-2xl mx-auto">{site.intro}</p>}
       <p class="text-xs text-text-muted dark:text-[#666666] mt-3">
-        共 {posts.length} 篇文章 · {categories.length} 个分类
+        共 {posts.length} 篇文章 · {categories.filter((item) => !isCategoryClosed(item.slug)).length} 个分类
       </p>
     </header>
   )}
@@ -175,7 +175,7 @@ const heroSubtitle = home.hero?.subtitle || site.subtitle;
                         {category.name}
                       </span>
                       <span class="hidden text-xs text-text-muted dark:text-[#666666] line-clamp-1 sm:block">
-                        {category.description || `${count} 篇文章`}
+                        {isCategoryClosed(category.slug) ? '维护中' : category.description || `${count} 篇文章`}
                       </span>
                     </span>
                   </a>

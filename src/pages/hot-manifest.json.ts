@@ -1,11 +1,12 @@
 import { getCollection } from 'astro:content';
+import { isPostVisible } from '../lib/site';
 
-// 提供给热门排行接口的文章清单：只包含前台可见文章（不含草稿/已下架），
+// 提供给热门排行接口的文章清单：只包含前台可见文章（不含草稿/已下架/关闭板块），
 // 用于判断「发布时间是否在最近 30 天内」以及展示标题。
 export async function GET() {
   const posts = await getCollection('posts');
   const items = posts
-    .filter((post) => !post.data.draft && !post.data.offline)
+    .filter(isPostVisible)
     .map((post) => ({
       slug: post.id,
       title: post.data.title,

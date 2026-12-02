@@ -1,13 +1,13 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import { getCollection, render } from 'astro:content';
-import { categoryBySlug, tagBySlug } from '../../lib/site';
+import { categoryBySlug, tagBySlug, isPostVisible } from '../../lib/site';
 
 export async function getStaticPaths() {
   const posts = await getCollection('posts');
-  // 草稿与定时未到点的文章不生成公开页面，也不会进入 Sitemap
+  // 草稿、定时未到点、已下架以及关闭板块内的文章不生成公开页面，也不会进入 Sitemap
   return posts
-    .filter((post) => !post.data.draft && !post.data.offline)
+    .filter(isPostVisible)
     .map((post) => ({
       params: { slug: post.id },
       props: { post },
@@ -18,7 +18,7 @@ const { post } = Astro.props;
 const { Content } = await render(post);
 
 const allPosts = (await getCollection('posts'))
-  .filter((item) => !item.data.draft && !item.data.offline)
+  .filter(isPostVisible)
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 
 const currentIndex = allPosts.findIndex((p) => p.id === post.id);
