@@ -107,7 +107,8 @@ export const site: SiteSettings = {
 export const allCategories: Category[] = Array.isArray(categoriesData) ? (categoriesData as Category[]) : [];
 
 // 临时关闭的板块：保留分类入口并展示维护页，数据与文章全部保留但不在前台展示
-export const CLOSED_CATEGORY_SLUGS: string[] = ['老司机'];
+// 目前没有关闭的板块；如需关闭，把分类 slug 填入数组即可
+export const CLOSED_CATEGORY_SLUGS: string[] = [];
 
 export function isCategoryClosed(slug?: string | null) {
   return Boolean(slug) && CLOSED_CATEGORY_SLUGS.includes(String(slug));

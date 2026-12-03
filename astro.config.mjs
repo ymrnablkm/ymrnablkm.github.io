@@ -2,8 +2,8 @@ import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
 
-// 临时关闭的板块：分类页仅展示维护提示，不进入 Sitemap
-const CLOSED_CATEGORY_SLUGS = ['老司机'];
+// 临时关闭的板块：分类页仅展示维护提示，不进入 Sitemap（目前无关闭板块）
+const CLOSED_CATEGORY_SLUGS = [];
 
 export default defineConfig({
   site: 'https://ymrnablkm.github.io',
