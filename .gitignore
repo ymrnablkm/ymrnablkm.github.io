@@ -11,6 +11,10 @@ dist/
 # 后台构建产物（构建时由 npm run build 自动生成）
 public/admin/app/
 
+# 图片优化构建产物（每次构建重新生成）
+public/img-opt/
+.image-cache/
+
 # Environment variables
 .env
 .env.local

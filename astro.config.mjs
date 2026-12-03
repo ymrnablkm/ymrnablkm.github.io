@@ -1,6 +1,7 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
+import { imageSrcsetIntegration } from './src/integrations/image-srcset.mjs';
 
 // 临时关闭的板块：分类页仅展示维护提示，不进入 Sitemap（目前无关闭板块）
 const CLOSED_CATEGORY_SLUGS = [];
@@ -16,6 +17,7 @@ export default defineConfig({
         return !CLOSED_CATEGORY_SLUGS.some((slug) => decoded.includes(`/category/${slug}`));
       },
     }),
+    imageSrcsetIntegration(),
   ],
   vite: {
     plugins: [tailwindcss()],

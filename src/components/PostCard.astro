@@ -1,6 +1,7 @@
 ---
 import type { CollectionEntry } from 'astro:content';
 import { categoryBySlug } from '../lib/site';
+import { imageSrcSet } from '../lib/image-manifest';
 
 interface Props {
   post: CollectionEntry<'posts'>;
@@ -39,6 +40,11 @@ function extractBodyImages(body: string): string[] {
 const bodyImages = extractBodyImages(post.body || '');
 const coverImage = post.data.cover || '';
 const visibleResources = post.data.resources.filter((item) => item.visible).length;
+
+// 卡片图片的展示宽度：手机端按单图/双图/三图分别占满、半宽、三分之一
+const singleSizes = '(max-width: 767px) calc(100vw - 40px), 560px';
+const doubleSizes = '(max-width: 767px) calc((100vw - 56px) / 2), 280px';
+const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
 ---
 
 <article class="card-hover bg-surface-card dark:bg-[#1E1E1E] rounded-card border border-surface-border dark:border-[#333333] overflow-hidden h-full">
@@ -59,6 +65,8 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
           <div class="aspect-[16/9] overflow-hidden rounded-lg bg-surface-card dark:bg-[#121212]">
             <img
               src={bodyImages[0]}
+              srcset={imageSrcSet(bodyImages[0])}
+              sizes={singleSizes}
               alt={post.data.title}
               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               loading={eager ? 'eager' : 'lazy'}
@@ -74,10 +82,12 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
               <div class="aspect-[4/3] overflow-hidden rounded-lg bg-surface-card dark:bg-[#121212]">
                 <img
                   src={src}
+                  srcset={imageSrcSet(src)}
+                  sizes={doubleSizes}
                   alt={post.data.title}
                   class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   loading={eager ? 'eager' : 'lazy'}
-              decoding="async"
+                  decoding="async"
                   onerror="this.style.visibility='hidden'"
                 />
               </div>
@@ -91,10 +101,12 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
               <div class="aspect-square overflow-hidden rounded-lg bg-surface-card dark:bg-[#121212]">
                 <img
                   src={src}
+                  srcset={imageSrcSet(src)}
+                  sizes={tripleSizes}
                   alt={post.data.title}
                   class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   loading={eager ? 'eager' : 'lazy'}
-              decoding="async"
+                  decoding="async"
                   onerror="this.style.visibility='hidden'"
                 />
               </div>
@@ -106,6 +118,8 @@ const visibleResources = post.data.resources.filter((item) => item.visible).leng
           <div class="aspect-[16/9] overflow-hidden rounded-lg bg-surface-card dark:bg-[#121212]">
             <img
               src={coverImage}
+              srcset={imageSrcSet(coverImage)}
+              sizes={singleSizes}
               alt={post.data.title}
               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               loading={eager ? 'eager' : 'lazy'}

@@ -15,7 +15,8 @@
     "db:create": "wrangler d1 create ymrnablkm-views",
     "db:init": "wrangler d1 execute ymrnablkm-views --remote --file=./migrations/0001_views.sql",
     "db:info": "wrangler d1 execute ymrnablkm-views --remote --command=\"SELECT COUNT(*) AS articles, SUM(views) AS total FROM view_counts\"",
-    "astro": "astro"
+    "astro": "astro",
+    "prebuild": "node scripts/optimize-images.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.3",
@@ -46,6 +47,7 @@
     "marked": "^16.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sharp": "^0.34.5",
     "turndown": "^7.2.0",
     "turndown-plugin-gfm": "^1.0.2",
     "typescript": "^5.9.0",

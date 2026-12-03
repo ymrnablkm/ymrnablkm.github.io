@@ -1,6 +1,7 @@
 ---
 import { getCollection } from 'astro:content';
 import { nav, navChildren, site } from '../lib/site';
+import { imageSrcSet } from '../lib/image-manifest';
 
 const pages = (await getCollection('pages'))
   .filter((page) => page.data.showInNav && !page.data.draft)
@@ -153,8 +154,8 @@ function navIcon(href: string) {
   <div class="side-panel">
     <a href="/" class="side-brand" aria-label={site.name}>
       <span class="side-brand-mark">
-        <img src={site.logo} alt={site.name} class="side-logo dark:hidden" loading="lazy" decoding="async" width="30" height="30" />
-        <img src={site.logoDark} alt={site.name} class="side-logo hidden dark:block" loading="lazy" decoding="async" width="30" height="30" />
+        <img src={site.logo} srcset={imageSrcSet(site.logo)} sizes="30px" alt={site.name} class="side-logo dark:hidden" loading="lazy" decoding="async" width="30" height="30" />
+        <img src={site.logoDark} srcset={imageSrcSet(site.logoDark)} sizes="30px" alt={site.name} class="side-logo hidden dark:block" loading="lazy" decoding="async" width="30" height="30" />
       </span>
       <span class="side-brand-text">
         <span class="side-brand-name">{site.name}</span>
