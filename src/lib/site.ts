@@ -121,6 +121,13 @@ export function isPostVisible(post: VisiblePost) {
   return !post.data.draft && !post.data.offline && !isCategoryClosed(post.data.category);
 }
 
+// 需要首次访问年龄与法律合规提示的分类（按真实分类 slug 判断，不匹配页面文字）
+export const AGE_GATE_CATEGORY_SLUGS: string[] = ['老司机'];
+
+export function isAgeGateCategory(slug?: string | null) {
+  return Boolean(slug) && AGE_GATE_CATEGORY_SLUGS.includes(String(slug));
+}
+
 export const categories: Category[] = allCategories
   .filter((item) => item.visible)
   .sort((a, b) => a.order - b.order);

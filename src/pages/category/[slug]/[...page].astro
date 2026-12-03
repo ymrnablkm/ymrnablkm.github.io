@@ -2,8 +2,9 @@
 import Layout from '../../../layouts/Layout.astro';
 import PostCard from '../../../components/PostCard.astro';
 import Pagination from '../../../components/Pagination.astro';
+import AgeGate from '../../../components/AgeGate.astro';
 import { getCollection } from 'astro:content';
-import { categories, isPostVisible, isCategoryClosed } from '../../../lib/site';
+import { categories, isPostVisible, isCategoryClosed, isAgeGateCategory } from '../../../lib/site';
 
 export async function getStaticPaths({ paginate }) {
   // 分类页只读取「分类置顶」；两个新字段都未写入时按旧 pinned 的原行为处理
@@ -98,4 +99,6 @@ const closed = isCategoryClosed(category.slug);
       />
     </>
   )}
+
+  {isAgeGateCategory(category.slug) && !closed && <AgeGate />}
 </Layout>

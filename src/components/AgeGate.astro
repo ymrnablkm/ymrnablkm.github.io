@@ -1,0 +1,338 @@
+---
+// 老司机分类首次访问年龄与法律合规提示
+// 仅在「老司机」分类页渲染；确认状态只保存在当前浏览器的 localStorage
+---
+
+<div id="ageGate" class="age-gate" hidden>
+  <div class="age-gate__backdrop"></div>
+  <div
+    class="age-gate__dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="ageGateTitle"
+    aria-describedby="ageGateBody"
+    tabindex="-1"
+  >
+    <div class="age-gate__head">
+      <p class="age-gate__kicker">成人专属内容区域</p>
+      <h2 id="ageGateTitle" class="age-gate__title">访问提示</h2>
+    </div>
+
+    <div class="age-gate__body" id="ageGateBody">
+      <section class="age-gate__section">
+        <h3>年龄限制</h3>
+        <p>本板块仅面向年满18周岁的成年人。</p>
+        <p>未成年人禁止进入本板块，禁止浏览、下载、保存、复制、传播或以其他方式获取相关成人内容。</p>
+      </section>
+
+      <section class="age-gate__section">
+        <h3>法律法规与平台政策</h3>
+        <p>本站运营及内容发布应遵守适用的法律法规，以及 GitHub 等网站托管平台、资源存储平台和相关服务提供商的服务条款与内容政策。</p>
+        <p>请勿利用本站发布、传播、存储或推广任何违法违规内容。</p>
+      </section>
+
+      <section class="age-gate__section">
+        <h3>严格禁止的内容</h3>
+        <p>本站严禁涉及以下内容：</p>
+        <ol>
+          <li>任何涉及未成年人的色情、性暗示、性剥削或其他性相关内容。</li>
+          <li>任何偷拍、偷窥、未经本人同意拍摄或传播的私密影像。</li>
+          <li>任何非自愿色情内容、胁迫性内容及侵犯他人人身权益的内容。</li>
+          <li>任何侵犯他人隐私权、肖像权、著作权及其他合法权益的内容。</li>
+          <li>任何违法、侵权、恶意传播或违反相关平台政策的资源。</li>
+          <li>任何其他适用法律法规或平台规则禁止的内容。</li>
+        </ol>
+      </section>
+
+      <section class="age-gate__section">
+        <h3>用户提醒</h3>
+        <p>请用户在访问和使用本站资源时遵守适用法律法规及相关平台规则。</p>
+        <p>如发现疑似违法、违规或侵权内容，请停止访问、下载和传播，并及时向网站管理者反馈。</p>
+      </section>
+
+      <p class="age-gate__disclaimer">
+        年龄提示不代表本站对用户年龄进行了实名认证，也不代表任何资源已经通过法律合规审核。网站管理者应依法履行内容管理责任。
+      </p>
+    </div>
+
+    <div class="age-gate__foot">
+      <div class="age-gate__actions">
+        <button type="button" class="age-gate__btn age-gate__secondary" data-age-leave>离开板块</button>
+        <button type="button" class="age-gate__btn age-gate__primary" data-age-confirm>我已满18岁，继续访问</button>
+      </div>
+      <p class="age-gate__tiny">未成年人请勿进入。</p>
+    </div>
+  </div>
+</div>
+
+<style>
+  .age-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .age-gate__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(17, 17, 17, 0.55);
+    backdrop-filter: blur(2px);
+    animation: age-gate-fade 0.2s ease-out;
+  }
+
+  .age-gate__dialog {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    max-height: calc(100dvh - 32px);
+    background: #ffffff;
+    border: 1px solid #e6e6e6;
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
+    overflow: hidden;
+    animation: age-gate-rise 0.22s ease-out;
+  }
+
+  .age-gate__head {
+    padding: 20px 22px 0;
+  }
+
+  .age-gate__kicker {
+    margin: 0 0 6px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: #8a8a8a;
+  }
+
+  .age-gate__title {
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.35;
+    font-weight: 700;
+    color: #111111;
+  }
+
+  .age-gate__body {
+    padding: 14px 22px 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    color: #4a4a4a;
+    font-size: 13.5px;
+    line-height: 1.75;
+  }
+
+  .age-gate__section {
+    margin-bottom: 14px;
+  }
+
+  .age-gate__section h3 {
+    margin: 0 0 4px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1a1a1a;
+  }
+
+  .age-gate__section p {
+    margin: 0 0 4px;
+  }
+
+  .age-gate__section ol {
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
+
+  .age-gate__section li {
+    margin: 2px 0;
+  }
+
+  .age-gate__disclaimer {
+    margin: 4px 0 12px;
+    padding-top: 10px;
+    border-top: 1px solid #efefef;
+    font-size: 12px;
+    line-height: 1.7;
+    color: #8a8a8a;
+  }
+
+  .age-gate__foot {
+    flex-shrink: 0;
+    padding: 14px 22px 18px;
+    border-top: 1px solid #efefef;
+    background: #fafafa;
+  }
+
+  .age-gate__actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .age-gate__btn {
+    min-height: 44px;
+    padding: 11px 16px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  }
+
+  .age-gate__primary {
+    background: #111111;
+    border: 1px solid #111111;
+    color: #ffffff;
+  }
+
+  .age-gate__primary:hover {
+    background: #2a2a2a;
+  }
+
+  .age-gate__secondary {
+    background: transparent;
+    border: 1px solid #d8d8d8;
+    color: #3f3f3f;
+  }
+
+  .age-gate__secondary:hover {
+    background: #f0f0f0;
+  }
+
+  .age-gate__tiny {
+    margin: 10px 0 0;
+    text-align: center;
+    font-size: 11px;
+    color: #9a9a9a;
+  }
+
+  @media (min-width: 480px) {
+    .age-gate__actions {
+      flex-direction: row;
+      justify-content: flex-end;
+    }
+
+    .age-gate__btn {
+      min-width: 148px;
+    }
+  }
+
+  :global(.dark) .age-gate__backdrop {
+    background: rgba(0, 0, 0, 0.7);
+  }
+
+  :global(.dark) .age-gate__dialog {
+    background: #161616;
+    border-color: #2c2c2c;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  }
+
+  :global(.dark) .age-gate__title {
+    color: #f2f2f2;
+  }
+
+  :global(.dark) .age-gate__body {
+    color: #c4c4c4;
+  }
+
+  :global(.dark) .age-gate__section h3 {
+    color: #ededed;
+  }
+
+  :global(.dark) .age-gate__disclaimer {
+    border-top-color: #2a2a2a;
+    color: #8f8f8f;
+  }
+
+  :global(.dark) .age-gate__foot {
+    border-top-color: #2a2a2a;
+    background: #1b1b1b;
+  }
+
+  :global(.dark) .age-gate__primary {
+    background: #f2f2f2;
+    border-color: #f2f2f2;
+    color: #0b0b0b;
+  }
+
+  :global(.dark) .age-gate__primary:hover {
+    background: #ffffff;
+  }
+
+  :global(.dark) .age-gate__secondary {
+    border-color: #3a3a3a;
+    color: #e2e2e2;
+  }
+
+  :global(.dark) .age-gate__secondary:hover {
+    background: #262626;
+  }
+
+  :global(body.age-gate-open) {
+    overflow: hidden;
+  }
+
+  @keyframes age-gate-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes age-gate-rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .age-gate__backdrop,
+    .age-gate__dialog {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  const KEY = 'laosiji_age_notice_confirmed_v1';
+
+  const gate = document.getElementById('ageGate');
+  const dialog = gate?.querySelector<HTMLElement>('.age-gate__dialog');
+  const confirmBtn = gate?.querySelector<HTMLButtonElement>('[data-age-confirm]');
+  const leaveBtn = gate?.querySelector<HTMLButtonElement>('[data-age-leave]');
+
+  let confirmed = false;
+  try {
+    confirmed = window.localStorage.getItem(KEY) === 'true';
+  } catch {
+    confirmed = false;
+  }
+
+  if (gate && dialog && confirmBtn && leaveBtn && !confirmed) {
+    gate.hidden = false;
+    document.body.classList.add('age-gate-open');
+    confirmBtn.focus({ preventScroll: true });
+
+    const closeGate = () => {
+      gate.hidden = true;
+      document.body.classList.remove('age-gate-open');
+    };
+
+    confirmBtn.addEventListener('click', () => {
+      try {
+        window.localStorage.setItem(KEY, 'true');
+      } catch {
+        // localStorage 不可用时仅关闭当前提示，不影响页面使用
+      }
+      closeGate();
+    });
+
+    leaveBtn.addEventListener('click', () => {
+      closeGate();
+      window.location.assign('/');
+    });
+  }
+</script>
