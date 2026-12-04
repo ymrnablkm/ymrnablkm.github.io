@@ -3,21 +3,21 @@ import Layout from '../../layouts/Layout.astro';
 import PostCard from '../../components/PostCard.astro';
 import Pagination from '../../components/Pagination.astro';
 import { getCollection } from 'astro:content';
-import { site, categoryBySlug, isPostVisible } from '../../lib/site';
+import { site, categoryBySlug, isPostListed, isPinnedGlobally } from '../../lib/site';
 
-// 列表排序保持原规则：旧置顶优先，其次按发布时间倒序
+// 列表排序：全局置顶优先，其次按发布时间倒序（板块内置顶不参与）
 function sortPosts<T extends { data: any }>(posts: T[]) {
   return posts.sort((a, b) => {
-    if (Boolean(a.data.pinned) !== Boolean(b.data.pinned)) return a.data.pinned ? -1 : 1;
+    if (isPinnedGlobally(a.data) !== isPinnedGlobally(b.data)) return isPinnedGlobally(a.data) ? -1 : 1;
     return b.data.date.getTime() - a.data.date.getTime();
   });
 }
 
 export async function getStaticPaths({ paginate }) {
   const allPosts = (await getCollection('posts'))
-    .filter(isPostVisible)
+    .filter(isPostListed)
     .sort((a, b) => {
-      if (Boolean(a.data.pinned) !== Boolean(b.data.pinned)) return a.data.pinned ? -1 : 1;
+      if (isPinnedGlobally(a.data) !== isPinnedGlobally(b.data)) return isPinnedGlobally(a.data) ? -1 : 1;
       return b.data.date.getTime() - a.data.date.getTime();
     });
   return paginate(allPosts, { pageSize: 6 });
@@ -38,7 +38,7 @@ function toPlainText(markdown: string) {
 const { page } = Astro.props;
 const posts = page.data;
 
-const searchIndex = sortPosts((await getCollection('posts')).filter(isPostVisible)).map((post) => ({
+const searchIndex = sortPosts((await getCollection('posts')).filter(isPostListed)).map((post) => ({
   t: post.data.title,
   u: `/posts/${post.id}`,
   d: post.data.description || '',

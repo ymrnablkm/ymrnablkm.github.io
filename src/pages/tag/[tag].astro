@@ -2,10 +2,10 @@
 import Layout from '../../layouts/Layout.astro';
 import PostCard from '../../components/PostCard.astro';
 import { getCollection } from 'astro:content';
-import { tags, tagBySlug, isPostVisible } from '../../lib/site';
+import { tags, tagBySlug, isPostListed, isPinnedGlobally } from '../../lib/site';
 
 export async function getStaticPaths() {
-  const posts = (await getCollection('posts')).filter(isPostVisible);
+  const posts = (await getCollection('posts')).filter(isPostListed);
   const slugs = new Set<string>();
   posts.forEach((post) => post.data.tags.forEach((tag) => slugs.add(tag)));
   tags.forEach((tag) => slugs.add(tag.slug));
@@ -18,9 +18,9 @@ export async function getStaticPaths() {
 
 const { slug, name } = Astro.props;
 const posts = (await getCollection('posts'))
-  .filter((post) => isPostVisible(post) && post.data.tags.includes(slug))
+  .filter((post) => isPostListed(post) && post.data.tags.includes(slug))
   .sort((a, b) => {
-    if (Boolean(a.data.pinned) !== Boolean(b.data.pinned)) return a.data.pinned ? -1 : 1;
+    if (isPinnedGlobally(a.data) !== isPinnedGlobally(b.data)) return isPinnedGlobally(a.data) ? -1 : 1;
     return b.data.date.getTime() - a.data.date.getTime();
   });
 ---

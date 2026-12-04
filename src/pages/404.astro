@@ -1,11 +1,11 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { getCollection } from 'astro:content';
-import { isPostVisible } from '../lib/site';
+import { isPostListed } from '../lib/site';
 
 // 404 页面上给出几篇最新文章，避免访客走进死胡同（仅在构建期读取已发布文章）
 const latest = (await getCollection('posts'))
-  .filter(isPostVisible)
+  .filter(isPostListed)
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime())
   .slice(0, 5);
 ---

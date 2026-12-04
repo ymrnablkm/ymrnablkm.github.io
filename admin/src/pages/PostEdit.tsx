@@ -491,7 +491,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                         checked={post.pinnedHome}
                         onChange={(event) => update('pinnedHome', event.target.checked)}
                       />
-                      首页置顶
+                      全局/搜索置顶
                     </label>
                     <label className="checkbox">
                       <input
@@ -499,7 +499,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                         checked={post.pinnedCategory}
                         onChange={(event) => update('pinnedCategory', event.target.checked)}
                       />
-                      分类置顶
+                      板块内置顶
                     </label>
                     <label className="checkbox">
                       <input
@@ -515,7 +515,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                     </label>
                   </div>
                   <p className="muted" style={{ marginTop: 6 }}>
-                    首页置顶只影响网站首页，分类置顶只影响该文章所属分类页，两者可独立开启。
+                    全局/搜索置顶会影响首页、全部文章与搜索结果的排序；板块内置顶只影响该文章所属分类页，两者可独立开启。
                   </p>
                   <p className="muted" style={{ marginTop: 4 }}>
                     热门栏置顶只影响首页「热门排行」，开启后固定排在榜单前列；未开启的文章按真实阅读数排序。

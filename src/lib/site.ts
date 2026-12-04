@@ -121,6 +121,33 @@ export function isPostVisible(post: VisiblePost) {
   return !post.data.draft && !post.data.offline && !isCategoryClosed(post.data.category);
 }
 
+// 只在所属板块内展示的分类：其文章不出现在首页、全部文章、搜索、标签、热门排行与订阅
+export const ISOLATED_CATEGORY_SLUGS: string[] = ['老司机'];
+
+export function isCategoryIsolated(slug?: string | null) {
+  return Boolean(slug) && ISOLATED_CATEGORY_SLUGS.includes(String(slug));
+}
+
+// 前台可见且允许出现在板块外列表的文章
+export function isPostListed(post: VisiblePost) {
+  return isPostVisible(post) && !isCategoryIsolated(post.data.category);
+}
+
+// 两个新置顶字段都未写入时，回退到旧 pinned 的行为
+function hasPinFields(data: { pinnedHome?: boolean; pinnedCategory?: boolean }) {
+  return data.pinnedHome !== undefined || data.pinnedCategory !== undefined;
+}
+
+// 全局置顶：影响首页、全部文章与搜索结果，不影响分类页排序
+export function isPinnedGlobally(data: { pinned?: boolean; pinnedHome?: boolean; pinnedCategory?: boolean }) {
+  return hasPinFields(data) ? Boolean(data.pinnedHome) : Boolean(data.pinned);
+}
+
+// 板块内置顶：只影响所属分类页内的排序
+export function isPinnedInCategory(data: { pinned?: boolean; pinnedHome?: boolean; pinnedCategory?: boolean }) {
+  return hasPinFields(data) ? Boolean(data.pinnedCategory) : Boolean(data.pinned);
+}
+
 // 需要首次访问年龄与法律合规提示的分类（按真实分类 slug 判断，不匹配页面文字）
 export const AGE_GATE_CATEGORY_SLUGS: string[] = ['老司机'];
 
