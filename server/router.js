@@ -298,6 +298,34 @@ async function listPostFiles(store) {
 }
 
 async function loadPosts(store) {
+  const pinnedOf = (post) => Boolean(post.pinnedHome || post.pinnedCategory);
+  const sortPosts = (posts) =>
+    posts.sort((a, b) => {
+      if (pinnedOf(a) !== pinnedOf(b)) return pinnedOf(a) ? -1 : 1;
+      return new Date(b.date).getTime() - new Date(a.date).getTime();
+    });
+
+  // 优先一次性批量读取目录（1 个子请求），避免几十篇文章逐个请求 GitHub
+  if (typeof store.getFilesText === 'function') {
+    const files = await store.getFilesText(POSTS_DIR);
+    if (files) {
+      const posts = files
+        .filter((file) => /\.md$/i.test(file.name))
+        .map((file) => {
+          try {
+            const slug = file.name.replace(/\.md$/i, '');
+            const post = parsePostFile(file.text, slug);
+            return { ...post, sha: file.sha, fileName: file.name };
+          } catch (error) {
+            console.warn(`[posts] 解析失败，已跳过 ${file.name}：${error.message}`);
+            return null;
+          }
+        })
+        .filter(Boolean);
+      return sortPosts(posts);
+    }
+  }
+
   const files = await listPostFiles(store);
   const posts = await Promise.all(
     files.map(async (file) => {
@@ -312,16 +340,27 @@ async function loadPosts(store) {
       }
     })
   );
-  const pinnedOf = (post) => Boolean(post.pinnedHome || post.pinnedCategory);
-  return posts
-    .filter(Boolean)
-    .sort((a, b) => {
-      if (pinnedOf(a) !== pinnedOf(b)) return pinnedOf(a) ? -1 : 1;
-      return new Date(b.date).getTime() - new Date(a.date).getTime();
-    });
+  return sortPosts(posts.filter(Boolean));
 }
 
 async function loadPages(store) {
+  if (typeof store.getFilesText === 'function') {
+    const batch = await store.getFilesText(PAGES_DIR);
+    if (batch) {
+      return batch
+        .filter((file) => /\.md$/i.test(file.name))
+        .map((file) => {
+          try {
+            return { ...parsePageFile(file.text, file.name.replace(/\.md$/i, '')), sha: file.sha };
+          } catch (error) {
+            console.warn(`[pages] 解析失败，已跳过 ${file.name}：${error.message}`);
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.order - b.order);
+    }
+  }
   const items = await store.listDir(PAGES_DIR);
   const files = items.filter((item) => item.type !== 'dir' && /\.md$/i.test(item.name));
   const pages = await Promise.all(
@@ -339,6 +378,24 @@ async function loadPages(store) {
 }
 
 async function loadTrash(store) {
+  if (typeof store.getFilesText === 'function') {
+    const batch = await store.getFilesText(TRASH_DIR);
+    if (batch) {
+      return batch
+        .filter((file) => /\.md$/i.test(file.name))
+        .map((file) => {
+          try {
+            const parsed = parseTrashFile(file.text);
+            return { id: file.name.replace(/\.md$/i, ''), sha: file.sha, ...parsed };
+          } catch (error) {
+            console.warn(`[trash] 解析失败，已跳过 ${file.name}：${error.message}`);
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+    }
+  }
   const items = await store.listDir(TRASH_DIR);
   const files = items.filter((item) => item.type !== 'dir' && /\.md$/i.test(item.name));
   const entries = await Promise.all(

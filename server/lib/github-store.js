@@ -54,6 +54,73 @@ export function createGitHubStore(env) {
     return { text: fromBase64(data.content), sha: data.sha, size: data.size };
   }
 
+  // 一次性读取目录下所有文本文件（GraphQL），避免逐个文件请求触发 Workers 子请求上限
+  async function getFilesText(dirPath) {
+    const [owner, name] = repo.split('/');
+    if (!owner || !name) return null;
+    const query = `query ($owner: String!, $name: String!, $expr: String!) {
+      repository(owner: $owner, name: $name) {
+        object(expression: $expr) {
+          ... on Tree {
+            entries {
+              name
+              type
+              oid
+              object {
+                ... on Blob {
+                  text
+                  byteSize
+                }
+              }
+            }
+          }
+        }
+      }
+    }`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+      response = await fetch(`${API}/graphql`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'aether-yard-cms',
+        },
+        body: JSON.stringify({
+          query,
+          variables: { owner, name, expr: `${branch}:${dirPath}` },
+        }),
+      });
+    } catch (error) {
+      console.warn('[github] GraphQL 批量读取超时或失败，回退逐文件读取：', error.message);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      console.warn(`[github] GraphQL 批量读取失败（${response.status}），回退逐文件读取`);
+      return null;
+    }
+    const payload = await response.json().catch(() => null);
+    if (!payload || payload.errors) {
+      console.warn('[github] GraphQL 批量读取返回错误，回退逐文件读取：', payload && payload.errors ? JSON.stringify(payload.errors).slice(0, 200) : '无响应');
+      return null;
+    }
+    const tree = payload.data && payload.data.repository && payload.data.repository.object;
+    if (!tree || !Array.isArray(tree.entries)) return [];
+    return tree.entries
+      .filter((entry) => entry.type === 'blob' && entry.object && typeof entry.object.text === 'string')
+      .map((entry) => ({
+        name: entry.name,
+        sha: entry.oid,
+        size: entry.object.byteSize || 0,
+        text: entry.object.text,
+      }));
+  }
+
   async function getBase64(path) {
     const response = await request(`/repos/${repo}/contents/${encodeURI(path)}?ref=${branch}`);
     if (response.status === 404) return null;
@@ -275,6 +342,7 @@ export function createGitHubStore(env) {
     repo,
     branch,
     getFile,
+    getFilesText,
     getBase64,
     putFile,
     putBinary,

@@ -785,6 +785,13 @@ img {
   margin: 3px 4px;
 }
 
+.editor-body {
+  max-height: calc(100vh - 260px);
+  min-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .tiptap {
   min-height: 420px;
   padding: 18px;

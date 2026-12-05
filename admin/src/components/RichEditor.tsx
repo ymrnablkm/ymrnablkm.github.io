@@ -498,7 +498,9 @@ export function RichEditor({
         </div>
       )}
 
-      <EditorContent editor={editor} />
+      <div className="editor-body">
+        <EditorContent editor={editor} />
+      </div>
       <DragHandle editor={editor} className="drag-handle">
         <span title="按住拖动可调整内容顺序">⠿</span>
       </DragHandle>
