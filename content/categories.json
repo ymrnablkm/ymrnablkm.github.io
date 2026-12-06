@@ -82,5 +82,17 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "壁纸",
+    "name": "壁纸",
+    "slug": "壁纸",
+    "icon": "🖼️",
+    "description": "每日推荐各种壁纸！",
+    "cover": "",
+    "order": 8,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
