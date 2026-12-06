@@ -58,5 +58,17 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "github仓库",
+    "name": "GitHub仓库",
+    "slug": "github仓库",
+    "icon": "🐙",
+    "description": "热门仓库推荐！",
+    "cover": "",
+    "order": 6,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
