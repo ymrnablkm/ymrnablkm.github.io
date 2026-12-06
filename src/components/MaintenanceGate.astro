@@ -1,0 +1,98 @@
+---
+// 全站维护提示：任意页面打开后立即显示「维护中」遮罩
+// 只新增这一层提示，站内页面内容、布局与功能均不做任何改动
+// 结束维护时，删除 Layout.astro 里的 <MaintenanceGate /> 一行即可
+import { site } from '../lib/site';
+---
+
+<div
+  class="maintenance-gate"
+  id="maintenanceGate"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="maintenanceTitle"
+  aria-describedby="maintenanceBody"
+>
+  <div class="maintenance-gate__card">
+    <p class="maintenance-gate__kicker">MAINTENANCE</p>
+    <h1 class="maintenance-gate__title" id="maintenanceTitle">网站维护中</h1>
+    <p class="maintenance-gate__text" id="maintenanceBody">站点正在维护升级，暂时无法访问，请稍后再来。</p>
+    <p class="maintenance-gate__tiny">{site.name} · 维护完成后自动恢复</p>
+  </div>
+</div>
+
+<style>
+  .maintenance-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: #ffffff;
+  }
+
+  .maintenance-gate__card {
+    width: 100%;
+    max-width: 480px;
+    padding: 32px 28px;
+    text-align: center;
+    border: 1px solid #e6e6e6;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.08);
+  }
+
+  .maintenance-gate__kicker {
+    margin: 0 0 10px;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: #8a8a8a;
+  }
+
+  .maintenance-gate__title {
+    margin: 0 0 12px;
+    font-size: 22px;
+    line-height: 1.4;
+    font-weight: 700;
+    color: #111111;
+  }
+
+  .maintenance-gate__text {
+    margin: 0 0 16px;
+    font-size: 14px;
+    line-height: 1.8;
+    color: #4a4a4a;
+  }
+
+  .maintenance-gate__tiny {
+    margin: 0;
+    font-size: 11px;
+    color: #9a9a9a;
+  }
+
+  :global(.dark) .maintenance-gate {
+    background: #0b0b0b;
+  }
+
+  :global(.dark) .maintenance-gate__card {
+    background: #161616;
+    border-color: #2c2c2c;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  }
+
+  :global(.dark) .maintenance-gate__title {
+    color: #f2f2f2;
+  }
+
+  :global(.dark) .maintenance-gate__text {
+    color: #c4c4c4;
+  }
+
+  /* 遮罩出现时不显示页面滚动条 */
+  :global(html:has(.maintenance-gate)),
+  :global(body:has(.maintenance-gate)) {
+    overflow: hidden;
+  }
+</style>

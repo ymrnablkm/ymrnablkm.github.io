@@ -1,6 +1,7 @@
 ---
 import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
+import MaintenanceGate from '../components/MaintenanceGate.astro';
 import { site } from '../lib/site';
 import '../styles/global.css';
 
@@ -110,6 +111,7 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
     <link rel="dns-prefetch" href="https://unpkg.com" />
   </head>
   <body class="bg-white dark:bg-[#0B0B0B] text-text-primary dark:text-[#F0F0F0] min-h-screen">
+    <MaintenanceGate />
     <Navbar />
     <main class="max-w-content mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
       <slot />
