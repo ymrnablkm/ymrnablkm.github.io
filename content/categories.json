@@ -48,18 +48,6 @@
     "seoDescription": ""
   },
   {
-    "id": "新闻",
-    "name": "新闻",
-    "slug": "新闻",
-    "icon": "📰",
-    "description": "每日更新当天最热新闻！",
-    "cover": "",
-    "order": 5,
-    "visible": true,
-    "seoTitle": "",
-    "seoDescription": ""
-  },
-  {
     "id": "github仓库",
     "name": "GitHub仓库",
     "slug": "github仓库",
