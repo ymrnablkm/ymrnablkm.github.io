@@ -48,18 +48,6 @@
     "seoDescription": ""
   },
   {
-    "id": "游戏",
-    "name": "游戏",
-    "slug": "游戏",
-    "icon": "🎮",
-    "description": "推荐好玩游戏！",
-    "cover": "",
-    "order": 7,
-    "visible": true,
-    "seoTitle": "",
-    "seoDescription": ""
-  },
-  {
     "id": "壁纸",
     "name": "壁纸",
     "slug": "壁纸",
