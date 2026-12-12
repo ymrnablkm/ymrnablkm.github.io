@@ -223,6 +223,7 @@ export function RichEditor({
   placeholder?: string;
 }) {
   const lastMarkdown = useRef(value);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [imageDialog, setImageDialog] = useState<{ alt: string; width: string } | null>(null);
   const [downloadDialog, setDownloadDialog] = useState<{ label: string; href: string; password: string } | null>(
@@ -273,6 +274,56 @@ export function RichEditor({
     lastMarkdown.current = value;
     editor.commands.setContent(markdownToHtml(value), { emitUpdate: false });
   }, [value, editor]);
+
+  // 滚动链：正文滚到顶/底后，继续同方向滑动才把滚动交给整页
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+
+    const atTop = () => body.scrollTop <= 1;
+    const atBottom = () => body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
+
+    // 桌面鼠标滚轮 / 触控板：到边界后接管，避免与浏览器原生滚动叠加
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      const step = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      const canScrollInside = step < 0 ? !atTop() : !atBottom();
+      if (canScrollInside) return;
+      event.preventDefault();
+      window.scrollBy({ top: step, left: 0, behavior: 'auto' });
+    };
+
+    // 手机触摸：按增量位移传递，避免一次手势重复叠加
+    let lastY = 0;
+    let lastX = 0;
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      lastY = touch.clientY;
+      lastX = touch.clientX;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      const dy = lastY - touch.clientY;
+      const dx = lastX - touch.clientX;
+      lastY = touch.clientY;
+      lastX = touch.clientX;
+      // 横向滑动（如宽表格）保持原样，不参与纵向传递
+      if (dy === 0 || Math.abs(dy) <= Math.abs(dx)) return;
+      if (dy < 0 ? atTop() : atBottom()) window.scrollBy(0, dy);
+    };
+
+    body.addEventListener('wheel', onWheel, { passive: false });
+    body.addEventListener('touchstart', onTouchStart, { passive: true });
+    body.addEventListener('touchmove', onTouchMove, { passive: true });
+
+    return () => {
+      body.removeEventListener('wheel', onWheel);
+      body.removeEventListener('touchstart', onTouchStart);
+      body.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [editor]);
 
   if (!editor) return <div className="loading-screen">编辑器加载中…</div>;
 
@@ -498,7 +549,7 @@ export function RichEditor({
         </div>
       )}
 
-      <div className="editor-body">
+      <div className="editor-body" ref={bodyRef}>
         <EditorContent editor={editor} />
       </div>
       <DragHandle editor={editor} className="drag-handle">

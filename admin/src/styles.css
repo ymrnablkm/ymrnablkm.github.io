@@ -789,8 +789,8 @@ img {
   max-height: calc(100vh - 260px);
   min-height: 420px;
   overflow-y: auto;
-  /* 允许滚动链：编辑器滚到顶/底后继续同方向滚动，才带动整页滚动 */
-  overscroll-behavior: auto;
+  /* 边界滚动由 RichEditor 的 JS 接管传递给整页，这里屏蔽浏览器原生链式滚动，避免重复滚动 */
+  overscroll-behavior: contain;
 }
 
 .tiptap {
