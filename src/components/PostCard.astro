@@ -39,7 +39,25 @@ function extractBodyImages(body: string): string[] {
 
 const bodyImages = extractBodyImages(post.body || '');
 const coverImage = post.data.cover || '';
+const hasImage = bodyImages.length > 0 || Boolean(coverImage);
 const visibleResources = post.data.resources.filter((item) => item.visible).length;
+
+// 无图卡片只显示标题 + 摘要：优先用 description，为空时从正文提取纯文本
+function plainExcerpt(body: string): string {
+  if (!body) return '';
+  return body
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/```[\s\S]*/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_~>`|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const summary = (post.data.description || '').trim() || plainExcerpt(post.body || '');
 
 // 卡片图片的展示宽度：手机端按单图/双图/三图分别占满、半宽、三分之一
 const singleSizes = '(max-width: 767px) calc(100vw - 40px), 560px';
@@ -54,12 +72,13 @@ const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
         {post.data.title}
       </h2>
 
-      {post.data.description && (
+      {hasImage && post.data.description && (
         <p class="text-sm text-text-secondary dark:text-[#A6A6A6] line-clamp-3 leading-relaxed mb-4">
           {post.data.description}
         </p>
       )}
 
+      {hasImage && (
       <div class="mb-4">
         {bodyImages.length === 1 && (
           <div class="aspect-[16/9] overflow-hidden rounded-lg bg-surface-card dark:bg-[#121212]">
@@ -129,13 +148,12 @@ const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
           </div>
         )}
 
-        {bodyImages.length === 0 && !coverImage && (
-          <div class="aspect-[16/9] rounded-lg border border-dashed border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#121212] flex flex-col items-center justify-center gap-1 text-text-muted dark:text-[#666666]">
-            <span class="text-2xl leading-none">📄</span>
-            <span class="text-xs">暂无配图</span>
-          </div>
-        )}
       </div>
+      )}
+
+      {!hasImage && summary && (
+        <p class="card-excerpt text-sm text-text-secondary dark:text-[#A6A6A6] leading-relaxed mb-4">{summary}</p>
+      )}
 
       <div class="mt-auto flex items-center justify-between gap-2 flex-wrap text-xs text-text-muted dark:text-[#666666]">
         <div class="flex items-center gap-2 flex-wrap">
@@ -157,3 +175,14 @@ const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
     </div>
   </a>
 </article>
+
+<style>
+  /* 无图卡片摘要：最多两行，第二行显示到约七成宽度后省略 */
+  .card-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    max-width: 70%;
+  }
+</style>

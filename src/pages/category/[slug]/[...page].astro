@@ -2,9 +2,8 @@
 import Layout from '../../../layouts/Layout.astro';
 import PostCard from '../../../components/PostCard.astro';
 import Pagination from '../../../components/Pagination.astro';
-import AgeGate from '../../../components/AgeGate.astro';
 import { getCollection } from 'astro:content';
-import { categories, isPostVisible, isPinnedInCategory, isCategoryClosed, isAgeGateCategory } from '../../../lib/site';
+import { categories, isPostVisible, isPinnedInCategory, isCategoryClosed } from '../../../lib/site';
 
 export async function getStaticPaths({ paginate }) {
   const allPosts = (await getCollection('posts'))
@@ -86,6 +85,4 @@ const closed = isCategoryClosed(category.slug);
       />
     </>
   )}
-
-  {isAgeGateCategory(category.slug) && !closed && <AgeGate />}
 </Layout>

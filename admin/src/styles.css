@@ -789,7 +789,8 @@ img {
   max-height: calc(100vh - 260px);
   min-height: 420px;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* 允许滚动链：编辑器滚到顶/底后继续同方向滚动，才带动整页滚动 */
+  overscroll-behavior: auto;
 }
 
 .tiptap {
