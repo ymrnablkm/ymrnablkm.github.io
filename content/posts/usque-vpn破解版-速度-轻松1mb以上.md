@@ -2,7 +2,7 @@
 title: 'Usque VPN破解版（速度：轻松1MB以上）'
 date: '2026-12-13T03:04:00'
 description: '完全免费无广告哦！'
-category: '安卓'
+category: '加速器'
 tags:
   - 'VPN'
   - '加速器'
