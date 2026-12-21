@@ -89,5 +89,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "教程",
+    "name": "教程",
+    "slug": "教程",
+    "parent": "pc",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 2,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
