@@ -397,6 +397,13 @@ const initialList = appMode ? allScopePosts.slice(0, PAGE_SIZE) : posts;
     color: #ffffff;
   }
 
+  /* 深色主题：选中项白底黑字，避免 --mono-ink 变白后文字同色 */
+  :global(.dark) .cat-chip.is-active {
+    background: #f2f2f2;
+    border-color: #f2f2f2;
+    color: #0b0b0b;
+  }
+
   .cat-chip.is-active em {
     color: rgba(255, 255, 255, 0.7);
   }
@@ -471,6 +478,11 @@ const initialList = appMode ? allScopePosts.slice(0, PAGE_SIZE) : posts;
     color: #ffffff;
     font-size: 13px;
     text-decoration: none;
+  }
+
+  :global(.dark) .cat-empty-btn {
+    background: #f2f2f2;
+    color: #0b0b0b;
   }
 
   .cat-parent-link {

@@ -43,6 +43,44 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       <span class="me-entry-arrow" aria-hidden="true">›</span>
     </a>
 
+    <!-- 原侧边栏入口：全部文章、关于本站与联系方式 -->
+    <section class="me-section">
+      <div class="me-section-head">
+        <h2>更多</h2>
+      </div>
+      <a class="me-entry" href="/posts">
+        <span class="me-entry-icon" aria-hidden="true">📚</span>
+        <span class="me-entry-main">
+          <span class="me-entry-title">全部文章</span>
+          <span class="me-entry-desc">浏览全部已发布文章</span>
+        </span>
+        <span class="me-entry-arrow" aria-hidden="true">›</span>
+      </a>
+      <a class="me-entry" href="/about">
+        <span class="me-entry-icon" aria-hidden="true">ℹ️</span>
+        <span class="me-entry-main">
+          <span class="me-entry-title">关于本站</span>
+          <span class="me-entry-desc">{site.intro || site.description}</span>
+        </span>
+        <span class="me-entry-arrow" aria-hidden="true">›</span>
+      </a>
+      <div class="me-contact-row">
+        <a class="me-contact-link" href="mailto:ymrnablkm@gmail.com">
+          <span aria-hidden="true">✉</span>
+          <span>ymrnablkm@gmail.com</span>
+        </a>
+        <a
+          class="me-contact-link"
+          href="https://x.com/ymrnablkm"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span aria-hidden="true">𝕏</span>
+          <span>@ymrnablkm</span>
+        </a>
+      </div>
+    </section>
+
     <!-- 我的收藏 -->
     <section class="me-section" data-favorites-section>
       <div class="me-section-head">
@@ -455,6 +493,31 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
     .me-entry-arrow {
       color: var(--mono-text-muted);
       font-size: 18px;
+    }
+
+    .me-contact-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .me-contact-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 12px;
+      border: 1px solid var(--mono-border);
+      border-radius: 12px;
+      background: var(--mono-surface);
+      color: var(--mono-text-secondary);
+      font-size: 12px;
+      text-decoration: none;
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .me-contact-link:hover {
+      border-color: var(--mono-border-strong);
+      color: var(--mono-text);
     }
 
     .me-unread {
