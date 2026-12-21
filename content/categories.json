@@ -128,5 +128,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "福利网站",
+    "name": "福利网站",
+    "slug": "福利网站",
+    "parent": "网站",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 3,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
