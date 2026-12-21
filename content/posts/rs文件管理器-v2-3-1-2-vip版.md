@@ -2,7 +2,7 @@
 title: 'RS文件管理器 v2.3.1.2 VIP版'
 date: '2026-11-28T23:45:00'
 description: '解锁VIP，无需登陆！'
-category: '安卓'
+category: '破解软件'
 tags:
   - 'RS文件管理器'
   - '实用工具'
