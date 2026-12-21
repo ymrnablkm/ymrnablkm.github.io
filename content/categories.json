@@ -154,5 +154,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "实用工具",
+    "name": "实用工具",
+    "slug": "实用工具",
+    "parent": "安卓",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 4,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
