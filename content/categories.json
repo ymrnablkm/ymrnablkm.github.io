@@ -50,5 +50,18 @@
     "visible": false,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "破解软件",
+    "name": "破解软件",
+    "slug": "破解软件",
+    "parent": "安卓",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 1,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
