@@ -2,7 +2,7 @@
 title: '录屏大师 XRecorder解锁VIP版 Pro'
 date: '2026-12-05T04:13:00'
 description: '解锁所有VIP /Pro功能，完全免费无广告！'
-category: '安卓'
+category: '破解软件'
 tags:
   - '录屏'
   - '视频'
