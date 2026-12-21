@@ -141,5 +141,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "加速器",
+    "name": "加速器",
+    "slug": "加速器",
+    "parent": "安卓",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 3,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
