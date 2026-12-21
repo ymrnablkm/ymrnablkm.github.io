@@ -18,19 +18,13 @@ import {
 const PAGE_SIZE = 6;
 
 function sortPosts<T extends { data: any }>(list: T[]) {
-  return list.sort((a, b) => {
-    if (isPinnedInCategory(a.data) !== isPinnedInCategory(b.data)) return isPinnedInCategory(a.data) ? -1 : 1;
-    return b.data.date.getTime() - a.data.date.getTime();
-  });
+  return list.sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 }
 
 export async function getStaticPaths({ paginate }) {
   const allPosts = (await getCollection('posts'))
     .filter(isPostVisible)
-    .sort((a, b) => {
-      if (isPinnedInCategory(a.data) !== isPinnedInCategory(b.data)) return isPinnedInCategory(a.data) ? -1 : 1;
-      return b.data.date.getTime() - a.data.date.getTime();
-    });
+    .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 
   return categories.flatMap((category) => {
     // 大分类页面聚合其子分类的文章，子分类页面只显示自己的文章
@@ -70,8 +64,8 @@ const canonicalPath = `/category/${canonicalSlug}`;
 const base = (site.domain || Astro.url.origin).replace(/\/$/, '');
 
 const children = childrenOf(category.slug);
-// 大分类且存在子分类时使用 APP 式切换；子分类与分页页保持普通列表
-const appMode = !closed && !category.parent && children.length > 0 && page.currentPage === 1;
+// 大分类页面始终显示「最新」入口（即使当前没有子分类）；子分类与分页页保持普通列表
+const appMode = !closed && !category.parent && page.currentPage === 1;
 const allScopePosts = sortPosts([...(scopePosts || posts)]);
 const countOf = (slug: string) =>
   allScopePosts.filter((post) => resolveCategorySlug(post.data.category) === slug).length;

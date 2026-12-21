@@ -248,6 +248,7 @@ const tocItems = headings.map((h) => {
     data-post-slug={post.id}
     data-post-title={post.data.title}
     data-post-cover={postCover}
+    data-post-description={post.data.description || ''}
   >
     <button type="button" class="post-action-btn" data-action="favorite" aria-pressed="false">
       <span class="post-action-icon" aria-hidden="true">
@@ -301,6 +302,7 @@ const tocItems = headings.map((h) => {
       const slug = bar.dataset.postSlug || '';
       const title = bar.dataset.postTitle || document.title;
       const cover = bar.dataset.postCover || '';
+      const description = bar.dataset.postDescription || '';
       const favoriteBtn = bar.querySelector<HTMLButtonElement>('[data-action="favorite"]');
       const favoriteLabel = bar.querySelector<HTMLElement>('[data-action-label]');
 
@@ -315,12 +317,12 @@ const tocItems = headings.map((h) => {
       renderFavorite();
 
       favoriteBtn?.addEventListener('click', () => {
-        toggleFavorite({ slug, title, cover, date: '' });
+        toggleFavorite({ slug, title, cover, description, date: '' });
         renderFavorite();
       });
 
       // 浏览历史仅在开启时记录，仅保存在本地
-      if (slug) recordHistory({ slug, title, cover });
+      if (slug) recordHistory({ slug, title, cover, description });
 
       bar.querySelector<HTMLButtonElement>('[data-action="download"]')?.addEventListener('click', () => {
         const target = document.getElementById('resources');

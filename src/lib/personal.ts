@@ -5,6 +5,7 @@ export interface FavoriteEntry {
   slug: string;
   title: string;
   cover: string;
+  description?: string;
   date: string;
   savedAt: number;
 }
@@ -13,6 +14,7 @@ export interface HistoryEntry {
   slug: string;
   title: string;
   cover: string;
+  description?: string;
   viewedAt: number;
 }
 
@@ -68,6 +70,7 @@ function cleanFavorite(input: any): FavoriteEntry | null {
     slug,
     title: cleanText(input.title, 200),
     cover: cleanText(input.cover, 500),
+    description: cleanText(input.description, 300),
     date: cleanText(input.date, 40),
     savedAt: Number(input.savedAt) || Date.now(),
   };
@@ -81,6 +84,7 @@ function cleanHistory(input: any): HistoryEntry | null {
     slug,
     title: cleanText(input.title, 200),
     cover: cleanText(input.cover, 500),
+    description: cleanText(input.description, 300),
     viewedAt: Number(input.viewedAt) || Date.now(),
   };
 }
