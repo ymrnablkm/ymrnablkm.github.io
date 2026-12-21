@@ -1,7 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import { getCollection, render } from 'astro:content';
-import { categoryBySlug, tagBySlug, isPostVisible, isCategoryIsolated, isPinnedGlobally } from '../../lib/site';
+import { categoryBySlug, tagBySlug, isPostVisible, isPinnedGlobally } from '../../lib/site';
 
 export async function getStaticPaths() {
   const posts = await getCollection('posts');
@@ -17,15 +17,12 @@ export async function getStaticPaths() {
 const { post } = Astro.props;
 const { Content } = await render(post);
 
-// 上一篇/下一篇只在同类范围内导航：隔离板块的文章不会出现在板块外的相邻链接里
+// 上一篇/下一篇在同一可见范围内导航（旧「老司机」隔离逻辑已废弃）
 const allPosts = (await getCollection('posts'))
   .filter(isPostVisible)
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 
-const isolated = isCategoryIsolated(post.data.category);
-const siblings = allPosts.filter((item) =>
-  isolated ? item.data.category === post.data.category : !isCategoryIsolated(item.data.category)
-);
+const siblings = allPosts;
 
 const currentIndex = siblings.findIndex((p) => p.id === post.id);
 const prevPost = currentIndex > 0 ? siblings[currentIndex - 1] : null;
@@ -33,6 +30,14 @@ const nextPost = currentIndex < siblings.length - 1 ? siblings[currentIndex + 1]
 
 const category = post.data.category ? categoryBySlug(post.data.category) : undefined;
 const resources = (post.data.resources || []).filter((item) => item.visible && item.url);
+
+// 收藏与浏览历史只保存必要信息，不上传服务器
+const bodyCoverMatch =
+  (post.body || '').match(/!\[[^\]]*\]\(\s*([^)\s]+)/) ||
+  (post.body || '').match(/<img[^>]*\ssrc=["']([^"']+)["']/i);
+const postCover =
+  post.data.cover ||
+  (bodyCoverMatch && !bodyCoverMatch[1].startsWith('data:') ? bodyCoverMatch[1] : '');
 
 const headings = post.body?.match(/^#{1,3}\s+.+/gm) || [];
 const tocItems = headings.map((h) => {
@@ -53,9 +58,14 @@ const tocItems = headings.map((h) => {
   type="article"
   date={post.data.date.toISOString()}
   noindex={post.data.draft}
+  hideBottomNav
 >
-  <!-- 面包屑导航 -->
+  <!-- 面包屑导航 + 顶部返回入口 -->
   <nav class="flex items-center gap-2 text-sm text-text-muted dark:text-[#666666] mb-6 flex-wrap">
+    <a href="/" data-post-back class="inline-flex items-center gap-1 hover:text-primary transition-colors">
+      <span aria-hidden="true">←</span> 返回
+    </a>
+    <span class="opacity-50">|</span>
     <a href="/" class="hover:text-primary transition-colors">首页</a>
     <span>/</span>
     {category && (
@@ -86,9 +96,6 @@ const tocItems = headings.map((h) => {
         )}
         <div class="flex flex-wrap items-center gap-4 text-sm text-text-muted dark:text-[#666666] mb-4">
           <span>📅 {new Date(post.data.date).toLocaleDateString('zh-CN')}</span>
-          <span id="post-view-count-wrap" class="hidden">
-            阅读（<span id="post-view-count">0</span>）
-          </span>
         </div>
         {post.data.description && (
           <p class="text-lg text-text-secondary dark:text-[#A6A6A6] leading-relaxed">{post.data.description}</p>
@@ -138,7 +145,7 @@ const tocItems = headings.map((h) => {
 
       <!-- 资源下载区 -->
       {resources.length > 0 && (
-        <section class="mb-8 rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-5 sm:p-6">
+        <section id="resources" data-post-resources class="mb-8 rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-5 sm:p-6">
           <h2 class="text-lg font-semibold text-text-primary dark:text-[#F0F0F0] mb-4 flex items-center gap-2">
             <span>资源下载</span>
           </h2>
@@ -233,6 +240,221 @@ const tocItems = headings.map((h) => {
     </aside>
   </div>
 
+  <!-- 文章专属底部操作栏：收藏 / 分享 / 直达下载 -->
+  <div class="post-action-spacer" aria-hidden="true"></div>
+  <div
+    class="post-action-bar"
+    data-post-action
+    data-post-slug={post.id}
+    data-post-title={post.data.title}
+    data-post-cover={postCover}
+  >
+    <button type="button" class="post-action-btn" data-action="favorite" aria-pressed="false">
+      <span class="post-action-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 4.6 14.2 9l4.8.7-3.5 3.4.8 4.8L12 15.6l-4.3 2.3.8-4.8L5 9.7 9.8 9Z" />
+        </svg>
+      </span>
+      <span class="post-action-label" data-action-label>收藏</span>
+    </button>
+    <button type="button" class="post-action-btn" data-action="share">
+      <span class="post-action-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="17.5" cy="6" r="2.4" />
+          <circle cx="6.5" cy="12" r="2.4" />
+          <circle cx="17.5" cy="18" r="2.4" />
+          <path d="M8.7 10.9 15.3 7.1M8.7 13.1l6.6 3.8" />
+        </svg>
+      </span>
+      <span class="post-action-label" data-share-label>分享</span>
+    </button>
+    {resources.length > 0 && (
+      <button type="button" class="post-action-btn is-primary" data-action="download">
+        <span class="post-action-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4v10" />
+            <path d="m8 10 4 4 4-4" />
+            <path d="M5 19h14" />
+          </svg>
+        </span>
+        <span class="post-action-label">直达下载</span>
+      </button>
+    )}
+  </div>
+
+  <script>
+    import { isFavorite, recordHistory, toggleFavorite } from '../../lib/personal';
+
+    const bar = document.querySelector<HTMLElement>('[data-post-action]');
+    const back = document.querySelector<HTMLAnchorElement>('[data-post-back]');
+
+    if (back) {
+      back.addEventListener('click', (event) => {
+        if (window.history.length > 1) {
+          event.preventDefault();
+          window.history.back();
+        }
+      });
+    }
+
+    if (bar) {
+      const slug = bar.dataset.postSlug || '';
+      const title = bar.dataset.postTitle || document.title;
+      const cover = bar.dataset.postCover || '';
+      const favoriteBtn = bar.querySelector<HTMLButtonElement>('[data-action="favorite"]');
+      const favoriteLabel = bar.querySelector<HTMLElement>('[data-action-label]');
+
+      const renderFavorite = () => {
+        if (!favoriteBtn || !favoriteLabel) return;
+        const saved = isFavorite(slug);
+        favoriteBtn.classList.toggle('is-active', saved);
+        favoriteBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+        favoriteLabel.textContent = saved ? '已收藏' : '收藏';
+      };
+
+      renderFavorite();
+
+      favoriteBtn?.addEventListener('click', () => {
+        toggleFavorite({ slug, title, cover, date: '' });
+        renderFavorite();
+      });
+
+      // 浏览历史仅在开启时记录，仅保存在本地
+      if (slug) recordHistory({ slug, title, cover });
+
+      bar.querySelector<HTMLButtonElement>('[data-action="download"]')?.addEventListener('click', () => {
+        const target = document.getElementById('resources');
+        if (!target) return;
+        const top = target.getBoundingClientRect().top + window.scrollY - 76;
+        window.scrollTo({ top: Math.max(top, 0), behavior: 'smooth' });
+      });
+
+      const shareBtn = bar.querySelector<HTMLButtonElement>('[data-action="share"]');
+      const shareLabel = bar.querySelector<HTMLElement>('[data-share-label]');
+      shareBtn?.addEventListener('click', async () => {
+        const url = window.location.href;
+        if (navigator.share) {
+          try {
+            await navigator.share({ title, url });
+            return;
+          } catch (error) {
+            if ((error as DOMException)?.name === 'AbortError') return;
+          }
+        }
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch (error) {
+          const input = document.createElement('textarea');
+          input.value = url;
+          input.style.position = 'fixed';
+          input.style.opacity = '0';
+          document.body.appendChild(input);
+          input.select();
+          document.execCommand('copy');
+          input.remove();
+        }
+        if (shareLabel) {
+          shareLabel.textContent = '已复制';
+          window.setTimeout(() => {
+            shareLabel.textContent = '分享';
+          }, 1600);
+        }
+      });
+    }
+  </script>
+
+  <style>
+    .post-action-spacer {
+      height: calc(76px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .post-action-bar {
+      position: fixed;
+      left: 50%;
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      z-index: 45;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: stretch;
+      gap: 4px;
+      padding: 7px;
+      border: 1px solid var(--mono-border);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.93);
+      box-shadow: 0 10px 30px rgba(17, 17, 17, 0.12);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .post-action-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-width: 72px;
+      padding: 7px 12px 5px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--mono-text-secondary);
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .post-action-icon {
+      display: flex;
+      width: 21px;
+      height: 21px;
+    }
+
+    .post-action-icon svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .post-action-label {
+      font-size: 11px;
+      line-height: 1.2;
+    }
+
+    .post-action-btn:hover {
+      background: var(--mono-surface-soft);
+    }
+
+    .post-action-btn.is-active {
+      background: var(--mono-ink);
+      color: #ffffff;
+    }
+
+    .post-action-btn.is-primary {
+      background: var(--mono-ink);
+      color: #ffffff;
+    }
+
+    :global(.dark) .post-action-bar {
+      background: rgba(20, 20, 20, 0.93);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+    }
+
+    :global(.dark) .post-action-btn.is-active,
+    :global(.dark) .post-action-btn.is-primary {
+      background: #f2f2f2;
+      color: #0b0b0b;
+    }
+
+    @media (min-width: 768px) {
+      .post-action-bar {
+        bottom: 22px;
+      }
+
+      .post-action-btn {
+        min-width: 84px;
+        padding: 8px 16px 6px;
+      }
+    }
+  </style>
+
   <script>
     document.querySelectorAll('.markdown-body h1, .markdown-body h2, .markdown-body h3').forEach((h) => {
       if (!h.id) {
@@ -260,29 +482,18 @@ const tocItems = headings.map((h) => {
   </script>
 
   <script is:inline>
-    // 浏览量统计：localStorage 即时显示 + 后台异步更新
+    // 浏览量统计：前台不再展示阅读数，但保留后台统计上报
     // 同一设备同一篇文章只上报一次（永久标记），重复刷新/重开浏览器都不再写入。
     (function () {
       var slugEl = document.querySelector('[data-post-slug]');
       var slug = slugEl ? slugEl.getAttribute('data-post-slug') : '';
-      var wrap = document.getElementById('post-view-count-wrap');
-      var countEl = document.getElementById('post-view-count');
-      if (!slug || !wrap || !countEl) return;
+      if (!slug) return;
 
       var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
       var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
       var apiBase = isGitHubPages ? CF_DOMAIN : '';
-      var credOpts = isGitHubPages ? { credentials: 'include' } : {};
-      var cacheKey = 'ay_views_' + slug;
       var countedKey = 'ay_view_counted_' + slug;
       var visitorKey = 'ay_view_visitor';
-
-      function show(value) {
-        if (typeof value !== 'number' || !isFinite(value) || value < 0) return;
-        countEl.textContent = String(value);
-        wrap.classList.remove('hidden');
-        try { localStorage.setItem(cacheKey, String(value)); } catch (e) {}
-      }
 
       function getVisitor() {
         try {
@@ -297,19 +508,7 @@ const tocItems = headings.map((h) => {
         }
       }
 
-      // 1) 先读本地缓存，立即显示，避免闪 0
-      try {
-        var cached = parseInt(localStorage.getItem(cacheKey) || '0', 10);
-        if (cached > 0) show(cached);
-      } catch (e) {}
-
-      // 2) 拉取服务端真实值（读取免费，用于刷新与多设备同步）
-      fetch(apiBase + '/api/views/' + encodeURIComponent(slug), credOpts)
-        .then(function (r) { return r.json(); })
-        .then(function (data) { if (data && typeof data.views === 'number') show(data.views); })
-        .catch(function () { /* 读取失败时保留本地缓存值 */ });
-
-      // 3) 仅首次阅读该文章时上报一次；已上报过直接跳过，节省写入额度
+      // 仅首次阅读该文章时上报一次；已上报过直接跳过，节省写入额度
       var alreadyCounted = false;
       try { alreadyCounted = localStorage.getItem(countedKey) === '1'; } catch (e) {}
       if (alreadyCounted) return;
@@ -324,7 +523,6 @@ const tocItems = headings.map((h) => {
       })
         .then(function (r) { return r.json(); })
         .then(function (data) {
-          if (data && typeof data.views === 'number') show(data.views);
           // 只有在服务端确实留痕（stored=true）时才写永久标记；
           // 写入失败（如额度耗尽）不写标记，下次访问会重新尝试上报。
           if (data && data.stored === true) {

@@ -63,9 +63,6 @@ export function SettingsPage() {
           <Field label="首页介绍文字" hint="会显示在首页头部，可留空">
             <textarea className="textarea" value={site.intro || ''} onChange={(event) => update('intro', event.target.value)} />
           </Field>
-          <Field label="全站公告" hint="留空则不显示公告条">
-            <input className="input" value={site.announcement || ''} onChange={(event) => update('announcement', event.target.value)} />
-          </Field>
         </div>
       </div>
 
@@ -98,6 +95,13 @@ export function SettingsPage() {
               )}
             </Field>
           ))}
+          <Field label="分享封面" hint="分享到聊天工具时显示的默认图片，可留空">
+            <input
+              className="input"
+              value={site.seo?.ogImage || ''}
+              onChange={(event) => update('seo', { ...site.seo, ogImage: event.target.value })}
+            />
+          </Field>
         </div>
       </div>
 
@@ -183,8 +187,8 @@ export function SettingsPage() {
       <MediaPicker
         open={picker !== null}
         onClose={() => setPicker(null)}
-        onPick={(url) => {
-          if (picker) update(picker, url);
+        onPick={(urls) => {
+          if (picker && urls[0]) update(picker, urls[0]);
         }}
       />
     </div>

@@ -1,0 +1,346 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { categoryBySlug, home } from '../lib/site';
+import { imageSrcSet } from '../lib/image-manifest';
+
+interface Props {
+  posts: CollectionEntry<'posts'>[];
+  featured: string[];
+}
+
+const { posts, featured } = Astro.props;
+const hot = home.hot || { mode: 'auto', items: [], pinFirst: '' };
+const MAX = 3;
+
+// 精选文章一律从热门候选中排除
+const candidates = posts.filter((post) => !featured.includes(post.id));
+
+function thumbOf(post: CollectionEntry<'posts'>) {
+  if (post.data.cover) return post.data.cover;
+  const body = post.body || '';
+  const match =
+    body.match(/!\[[^\]]*\]\(\s*([^)\s]+)/) || body.match(/<img[^>]*\ssrc=["']([^"']+)["']/i);
+  const src = match ? match[1] : '';
+  return src && !src.startsWith('data:') ? src : '';
+}
+
+const manualOrder = (hot.items || []).filter((slug) => candidates.some((post) => post.id === slug));
+const manualList: CollectionEntry<'posts'>[] = [];
+for (const slug of manualOrder) {
+  const post = candidates.find((item) => item.id === slug);
+  if (post && !manualList.includes(post)) manualList.push(post);
+}
+if (hot.mode === 'manual' && hot.pinFirst) {
+  const pinPost = candidates.find((post) => post.id === hot.pinFirst);
+  if (pinPost) {
+    const index = manualList.findIndex((post) => post.id === hot.pinFirst);
+    if (index > 0) manualList.unshift(manualList.splice(index, 1)[0]);
+    else if (index === -1) manualList.unshift(pinPost);
+  }
+}
+const manualVisible = hot.mode === 'manual' ? manualList.slice(0, MAX) : [];
+
+// 自动模式：先渲染候选，浏览器按最近 30 天有效浏览重新排序
+const autoVisible = hot.mode === 'manual' ? [] : candidates.slice(0, 30);
+const pinFirst = hot.pinFirst || candidates.find((post) => post.data.hotPinned)?.id || '';
+const emptyText = hot.mode === 'manual' ? '暂无热门资源' : '暂无数据';
+---
+
+<section class="home-hot" data-hot-mode={hot.mode} data-hot-pin={pinFirst}>
+  <div class="home-section-head">
+    <h2>热门资源</h2>
+    <span class="home-section-hint">最多 3 篇</span>
+  </div>
+
+  <div class="hot-shell">
+    <p class="hot-status" data-hot-status>
+      {hot.mode === 'manual' && manualVisible.length === 0 ? emptyText : hot.mode === 'auto' ? '加载中…' : ''}
+    </p>
+    <ol class="hot-list" data-hot-list>
+      {(hot.mode === 'manual' ? manualVisible : autoVisible).map((post, index) => {
+        const category = post.data.category ? categoryBySlug(post.data.category) : undefined;
+        const thumb = thumbOf(post);
+        const hidden = hot.mode === 'auto';
+        return (
+          <li
+            class={`hot-item ${hidden ? 'hidden' : ''}`}
+            data-hot-item
+            data-hot-slug={post.id}
+            data-hot-index={index}
+            data-hot-pinned={post.data.hotPinned ? '1' : '0'}
+            data-hot-manual={hot.mode === 'manual' ? manualOrder.indexOf(post.id) : ''}
+          >
+            <a href={`/posts/${encodeURIComponent(post.id)}`} class="hot-link">
+              <span class="hot-rank" data-hot-rank>{index + 1}</span>
+              {thumb && (
+                <span class="hot-thumb">
+                  <img src={thumb} srcset={imageSrcSet(thumb)} sizes="64px" alt="" loading="lazy" decoding="async" />
+                </span>
+              )}
+              <span class="hot-main">
+                <span class="hot-title">{post.data.title}</span>
+                <span class="hot-meta">
+                  {category ? `${category.icon} ${category.name}` : '未分类'}
+                  <span class="hot-dot">·</span>
+                  {new Date(post.data.date).toLocaleDateString('zh-CN')}
+                </span>
+              </span>
+              <span class="hot-arrow" aria-hidden="true">→</span>
+            </a>
+          </li>
+        );
+      })}
+    </ol>
+  </div>
+</section>
+
+<script is:inline>
+  (function () {
+    var section = document.querySelector('[data-hot-mode]');
+    if (!section) return;
+    var mode = section.getAttribute('data-hot-mode') || 'auto';
+    var pin = section.getAttribute('data-hot-pin') || '';
+    var list = section.querySelector('[data-hot-list]');
+    var status = section.querySelector('[data-hot-status]');
+    if (!list || !status) return;
+
+    var items = Array.prototype.slice.call(list.querySelectorAll('[data-hot-item]'));
+    var MAX = 3;
+
+    function finish(shown, text) {
+      status.textContent = text || '';
+      status.classList.toggle('hidden', shown > 0);
+    }
+
+    function reveal(entry, index) {
+      entry.classList.remove('hidden');
+      list.appendChild(entry);
+      var rank = entry.querySelector('[data-hot-rank]');
+      if (rank) rank.textContent = String(index + 1);
+    }
+
+    section.classList.remove('is-loading');
+
+    // 手动模式：完全按后台设置的顺序展示，不请求任何统计接口
+    if (mode === 'manual') {
+      var manual = items.slice().sort(function (a, b) {
+        var ai = parseInt(a.getAttribute('data-hot-manual') || '9999', 10);
+        var bi = parseInt(b.getAttribute('data-hot-manual') || '9999', 10);
+        return ai - bi;
+      });
+      manual.forEach(function (entry, index) {
+        if (index < MAX) reveal(entry, index);
+        else entry.classList.add('hidden');
+      });
+      finish(Math.min(manual.length, MAX), manual.length ? '' : '暂无热门资源');
+      return;
+    }
+
+    // 自动模式：最近 30 天有效浏览量，禁止用累计浏览量顶替
+    var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
+    var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
+    var apiBase = isGitHubPages ? CF_DOMAIN : '';
+
+    fetch(apiBase + '/api/views/recent?days=30', { credentials: isGitHubPages ? 'omit' : 'same-origin' })
+      .then(function (response) {
+        return response.json();
+      })
+      .then(function (data) {
+        if (!data || data.supported !== true || !Array.isArray(data.items)) {
+          items.forEach(function (entry) {
+            entry.classList.add('hidden');
+          });
+          finish(0, '暂无数据');
+          return;
+        }
+
+        var views = {};
+        data.items.forEach(function (item) {
+          if (item && typeof item.slug === 'string') views[item.slug] = Number(item.views) || 0;
+        });
+
+        var ordered = items
+          .filter(function (entry) {
+            var slug = entry.getAttribute('data-hot-slug') || '';
+            return slug && views[slug] > 0;
+          })
+          .sort(function (a, b) {
+            var av = views[a.getAttribute('data-hot-slug')] || 0;
+            var bv = views[b.getAttribute('data-hot-slug')] || 0;
+            if (av !== bv) return bv - av;
+            return (parseInt(a.getAttribute('data-hot-index'), 10) || 0) - (parseInt(b.getAttribute('data-hot-index'), 10) || 0);
+          });
+
+        // 固定第一位：即使窗口内浏览量为 0，也按后台意愿排在第一位
+        var pinEntry = pin
+          ? items.find(function (entry) {
+              return entry.getAttribute('data-hot-slug') === pin;
+            })
+          : null;
+        if (pinEntry) {
+          ordered = ordered.filter(function (entry) {
+            return entry !== pinEntry;
+          });
+          ordered.unshift(pinEntry);
+        }
+
+        items.forEach(function (entry) {
+          entry.classList.add('hidden');
+        });
+        var shown = Math.min(ordered.length, MAX);
+        ordered.slice(0, MAX).forEach(function (entry, index) {
+          reveal(entry, index);
+        });
+        finish(shown, shown ? '' : '暂无数据');
+      })
+      .catch(function () {
+        items.forEach(function (entry) {
+          entry.classList.add('hidden');
+        });
+        finish(0, '暂无数据');
+      });
+  })();
+</script>
+
+<style>
+  .home-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .home-section-head h2 {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--mono-text);
+  }
+
+  .home-section-hint {
+    font-size: 12px;
+    color: var(--mono-text-muted);
+  }
+
+  .hot-shell {
+    border: 1px solid var(--mono-border);
+    background: var(--mono-surface);
+    border-radius: 16px;
+    padding: 8px;
+  }
+
+  .hot-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .hot-status {
+    margin: 0;
+    padding: 18px 10px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+  }
+
+  .hot-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    text-decoration: none;
+    transition: background-color 0.18s ease;
+  }
+
+  .hot-link:hover {
+    background: var(--mono-surface-soft);
+  }
+
+  .hot-rank {
+    width: 20px;
+    flex: 0 0 20px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--mono-text-muted);
+  }
+
+  .hot-item:nth-child(1) .hot-rank {
+    color: var(--mono-text);
+  }
+
+  .hot-thumb {
+    width: 56px;
+    height: 56px;
+    flex: 0 0 56px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--mono-surface-soft);
+  }
+
+  .hot-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .hot-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .hot-title {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--mono-text);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .hot-meta {
+    font-size: 11.5px;
+    color: var(--mono-text-muted);
+  }
+
+  .hot-dot {
+    margin: 0 4px;
+  }
+
+  .hot-arrow {
+    flex: 0 0 auto;
+    color: var(--mono-text-muted);
+    font-size: 14px;
+  }
+
+  @media (min-width: 768px) {
+    .hot-shell {
+      padding: 10px;
+    }
+
+    .hot-link {
+      padding: 11px 14px;
+    }
+
+    .hot-thumb {
+      width: 64px;
+      height: 64px;
+      flex-basis: 64px;
+    }
+
+    .hot-title {
+      font-size: 15px;
+    }
+  }
+</style>

@@ -7,6 +7,13 @@ import { createDownloadsStore } from './lib/downloads-store.js';
 import { createLinkcheckStore } from './lib/linkcheck-store.js';
 import { createAnalyticsStore } from './lib/analytics-store.js';
 import { buildBackup, inspectBackup, restoreBackup } from './lib/backup.js';
+import {
+  buildBackupManifest,
+  buildBackupPart,
+  inspectBackupPart,
+  restoreBackupPart,
+  isFreshManifestId,
+} from './lib/backup-v2.js';
 // content 工具统一在下方导入
 // eslint-disable-next-line
 import {
@@ -45,6 +52,7 @@ const DEFAULT_SITE = {
   icp: '',
   defaultCover: '',
   social: [],
+  profile: { avatar: '', name: '', bio: '' },
   seo: { title: '', description: '', keywords: [], ogImage: '' },
 };
 
@@ -53,6 +61,8 @@ const DEFAULT_HOME = {
   hero: { title: '', subtitle: '', image: '', visible: true },
   slides: [],
   featured: [],
+  // 首页热门资源：手动 / 自动（最近 30 天有效浏览），最多 3 篇，可固定第一位
+  hot: { mode: 'auto', items: [], pinFirst: '' },
   footer: '',
   categories: [],
   modules: [
@@ -63,6 +73,30 @@ const DEFAULT_HOME = {
 
 const MEDIA_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif', 'ico'];
 const MAX_MEDIA_BYTES = 4 * 1024 * 1024;
+// 分类层级上限：最多 8 个大分类，每个大分类最多 8 个子分类
+const MAX_TOP_CATEGORIES = 8;
+const MAX_CHILD_CATEGORIES = 8;
+
+// 公告与普通文章完全分离：独立文件 content/announcements.json，不进入文章集合
+const ANNOUNCEMENT_TYPES = ['notice', 'update', 'maintenance'];
+
+function normalizeAnnouncement(input = {}, index = 0) {
+  const rawId = String(input.id || '').trim();
+  const id = /^[a-zA-Z0-9_-]{1,80}$/.test(rawId)
+    ? rawId
+    : `ann-${Date.now().toString(36)}-${index + 1}`;
+  const date = String(input.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  return {
+    id,
+    title: String(input.title || '').trim(),
+    summary: String(input.summary || '').trim(),
+    body: String(input.body || ''),
+    date,
+    type: ANNOUNCEMENT_TYPES.includes(input.type) ? input.type : 'notice',
+    status: input.status === 'published' ? 'published' : 'draft',
+    order: Number.isFinite(Number(input.order)) ? Number(input.order) : index + 1,
+  };
+}
 
 // 图片上传内容校验：扩展名与文件头必须一致，SVG 不允许内联脚本
 function decodeBase64Head(base64, length = 24) {
@@ -712,6 +746,51 @@ export async function handleApi(request, env, store) {
       );
     }
 
+    // ---------- 最近 N 天有效浏览（公开接口，供首页「热门资源」自动模式排序） ----------
+    // 只统计窗口内不同访客的阅读量，绝不使用累计阅读量冒充最近 30 天数据。
+    if (path === 'views/recent' && method === 'GET') {
+      const corsHeaders = { ...publicCorsHeaders(request), 'Cache-Control': 'no-store', Vary: 'Origin' };
+      const rawDays = parseInt(url.searchParams.get('days') || '30', 10);
+      const days = Math.min(Math.max(Number.isFinite(rawDays) ? rawDays : 30, 1), 90);
+      const db = env && (env.VIEWS_DB || env.STATS_DB);
+      if (!db) {
+        return json({ ok: true, days, supported: false, source: 'unavailable', items: [] }, 200, corsHeaders);
+      }
+      try {
+        const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+        const rows =
+          (await db
+            .prepare(
+              `SELECT slug, COUNT(DISTINCT visitor) AS views
+               FROM view_periods
+               WHERE created_at >= ?
+               GROUP BY slug
+               ORDER BY views DESC
+               LIMIT 200`
+            )
+            .bind(since)
+            .all()).results || [];
+        return json(
+          {
+            ok: true,
+            days,
+            supported: true,
+            source: 'd1',
+            items: rows.map((row) => ({ slug: row.slug, views: Number(row.views) || 0 })),
+          },
+          200,
+          corsHeaders
+        );
+      } catch (error) {
+        // 周期统计表尚未建立时如实返回「暂无数据」，不拿累计数据顶替
+        return json(
+          { ok: true, days, supported: false, source: 'd1', items: [], error: '最近浏览数据尚未就绪' },
+          200,
+          corsHeaders
+        );
+      }
+    }
+
     // ---------- 浏览量统计（公开接口，无需登录，支持跨域） ----------
     // views/storage、views/migrate、views/export 属于后台接口，交由下方登录校验分支处理
     if (parts[0] === 'views' && !['storage', 'migrate', 'export'].includes(parts[1])) {
@@ -1025,12 +1104,13 @@ export async function handleApi(request, env, store) {
     }
 
     if (path === 'bootstrap' && method === 'GET') {
-      const [siteFile, homeFile, categoryFile, tagFile, navFile] = await Promise.all([
+      const [siteFile, homeFile, categoryFile, tagFile, navFile, announcementFile] = await Promise.all([
         readJsonFile(store, 'content/site.json', DEFAULT_SITE),
         readJsonFile(store, 'content/home.json', DEFAULT_HOME),
         readJsonFile(store, 'content/categories.json', []),
         readJsonFile(store, 'content/tags.json', []),
         readJsonFile(store, 'content/nav.json', []),
+        readJsonFile(store, 'content/announcements.json', []),
       ]);
       const [posts, pages, trash, media, status] = await Promise.all([
         loadPosts(store),
@@ -1052,6 +1132,15 @@ export async function handleApi(request, env, store) {
         console.warn('[bootstrap] 下载统计读取失败：', error.message);
       }
 
+      // 浏览量与下载量用于后台排序、仪表盘与仪表盘趋势；读取失败时保持为空
+      let viewCounts = {};
+      try {
+        const items = await createViewsStore(env).getAllViewCounts();
+        for (const item of items) viewCounts[item.slug] = item.views;
+      } catch (error) {
+        console.warn('[bootstrap] 阅读量读取失败：', error.message);
+      }
+
       return ok({
         me: publicMe(session),
         site: siteFile.data,
@@ -1064,6 +1153,8 @@ export async function handleApi(request, env, store) {
         tagsSha: tagFile.sha,
         nav: navFile.data,
         navSha: navFile.sha,
+        announcements: Array.isArray(announcementFile.data) ? announcementFile.data : [],
+        announcementsSha: announcementFile.sha,
         posts,
         pages,
         trash,
@@ -1071,6 +1162,7 @@ export async function handleApi(request, env, store) {
         status,
         downloadCounts,
         downloadSource,
+        viewCounts,
       });
     }
 
@@ -1080,6 +1172,23 @@ export async function handleApi(request, env, store) {
       const items = await downloadsStore.getAllCounts();
       for (const item of items) counts[item.slug] = item.count;
       return ok({ source: downloadsStore.kind, counts });
+    }
+
+    // 后台仪表盘下载趋势：只返回真实按日点击记录，无法提供时 supported=false
+    if (path === 'downloads/trend' && method === 'GET') {
+      const rawDays = parseInt(url.searchParams.get('days') || '30', 10);
+      const days = Math.min(Math.max(Number.isFinite(rawDays) ? rawDays : 30, 7), 90);
+      const downloadsStore = createDownloadsStore(env);
+      let daily = null;
+      try {
+        daily = await downloadsStore.getDailyCounts(days);
+      } catch (error) {
+        daily = null;
+      }
+      if (!Array.isArray(daily)) {
+        return ok({ source: downloadsStore.kind, days, supported: false, daily: [] });
+      }
+      return ok({ source: downloadsStore.kind, days, supported: true, daily });
     }
 
     // ---------- 阅读数存储状态与历史数据迁移 ----------
@@ -1296,6 +1405,141 @@ export async function handleApi(request, env, store) {
       }
     }
 
+    // ---------- 整站备份 v2：分卷导出 / 分卷校验 / 分卷恢复 ----------
+    const backupAssetFlag = () => url.searchParams.get('assets') !== '0';
+    const backupStatsFlag = () => url.searchParams.get('stats') !== '0';
+    const MAX_BACKUP_PART_BYTES = 40 * 1024 * 1024;
+
+    if (path === 'backup/v2/manifest' && method === 'GET') {
+      try {
+        const manifest = await buildBackupManifest(store, env, {
+          includeAssets: backupAssetFlag(),
+          includeStats: backupStatsFlag(),
+        });
+        return ok({ manifest });
+      } catch (error) {
+        return fail(error.message || '生成备份清单失败', 500);
+      }
+    }
+
+    if (parts[0] === 'backup' && parts[1] === 'v2' && parts[2] === 'part' && method === 'GET') {
+      const index = Number(parts[3]);
+      if (!Number.isInteger(index) || index < 1) return fail('分卷序号不合法', 400);
+      try {
+        const result = await buildBackupPart(store, env, {
+          part: index,
+          includeAssets: backupAssetFlag(),
+          includeStats: backupStatsFlag(),
+          requestUrl: request.url,
+        });
+        return new Response(result.zip, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="${result.fileName}"`,
+            'Cache-Control': 'no-store',
+            'X-Backup-Format': 'v2',
+            'X-Backup-Part': String(result.info.volume),
+            'X-Backup-Total-Parts': String(result.info.total),
+            'X-Backup-Part-Kind': String(result.info.kind),
+            'X-Backup-Part-Bytes': String(result.info.bytes),
+            'X-Backup-Sha256': result.sha256,
+            'X-Backup-Manifest-Id': result.manifest ? result.manifest.id : '',
+          },
+        });
+      } catch (error) {
+        return fail(error.message || '生成备份分卷失败', 500);
+      }
+    }
+
+    if (path === 'backup/v2/inspect' && method === 'POST') {
+      const buffer = await request.arrayBuffer();
+      if (buffer.byteLength === 0) return fail('没有收到备份文件', 400);
+      if (buffer.byteLength > MAX_BACKUP_PART_BYTES) return fail('单个备份分卷过大（上限 40MB）', 413);
+      try {
+        const inspected = inspectBackupPart(buffer);
+        if (inspected.format === 'v1') {
+          const legacy = await inspectBackup(store, buffer);
+          return ok({
+            format: 'v1',
+            part: {
+              volume: 1,
+              total: 1,
+              kind: 'legacy',
+              files: inspected.entries.length,
+              counts: {
+                posts: legacy.posts.length,
+                pages: legacy.pages.length,
+                configs: legacy.configs.length,
+                images: legacy.images.length,
+              },
+              legacy: {
+                createdAt: legacy.manifest.createdAt,
+                warnings: legacy.warnings,
+                conflicts: legacy.conflicts.length,
+                missingImages: legacy.missingImages,
+              },
+            },
+          });
+        }
+        const manifest = inspected.manifest;
+        return ok({
+          format: 'v2',
+          part: {
+            volume: inspected.info.volume,
+            total: inspected.info.total,
+            kind: inspected.info.kind,
+            files: inspected.files.length,
+            bytes: inspected.info.bytes,
+            manifest: manifest
+              ? {
+                  id: manifest.id,
+                  createdAt: manifest.createdAt,
+                  complete: manifest.complete,
+                  counts: manifest.counts,
+                  bytes: manifest.bytes,
+                  parts: manifest.parts,
+                  warnings: manifest.warnings,
+                  missingReferences: manifest.missingReferences,
+                  statistics: manifest.statistics,
+                }
+              : null,
+          },
+        });
+      } catch (error) {
+        return fail(error.message || '备份分卷校验失败', 400);
+      }
+    }
+
+    if (path === 'backup/v2/restore' && method === 'POST') {
+      if (request.headers.get('x-backup-confirm') !== 'RESTORE') {
+        return fail('缺少恢复确认标记，已拒绝执行。', 400);
+      }
+      const safety = request.headers.get('x-backup-safety') || '';
+      if (!isFreshManifestId(safety)) {
+        return fail('缺少恢复前的自动备份凭据（或已超过 2 小时），请先导出当前数据再恢复。', 400);
+      }
+      const buffer = await request.arrayBuffer();
+      if (buffer.byteLength === 0) return fail('没有收到备份文件', 400);
+      if (buffer.byteLength > MAX_BACKUP_PART_BYTES) return fail('单个备份分卷过大（上限 40MB）', 413);
+
+      try {
+        const result = await restoreBackupPart(store, env, {
+          buffer,
+          overwrite: url.searchParams.get('overwrite') === '1',
+          restoreStats: url.searchParams.get('stats') === '1',
+          expectedTotal: Number(url.searchParams.get('total') || 0) || 0,
+          actor: session.login || '',
+        });
+        return ok({ result });
+      } catch (error) {
+        return json(
+          { ok: false, error: error.message || '恢复失败', detail: error.detail || null },
+          error.detail && error.detail.partial ? 500 : 400
+        );
+      }
+    }
+
     if (path === 'status' && method === 'GET') {
       return ok({ status: await loadStatus(store) });
     }
@@ -1323,6 +1567,68 @@ export async function handleApi(request, env, store) {
         if (!body || !body.home) return fail('缺少 home 数据');
         const result = await writeJsonFile(store, 'content/home.json', body.home, commitMessage('更新首页', '首页配置'), body.sha);
         return ok({ sha: result.sha, commit: result.commit });
+      }
+    }
+
+    // ---------- 公告（独立数据，不进入文章集合与分类） ----------
+    if (parts[0] === 'announcements') {
+      const file = await readJsonFile(store, 'content/announcements.json', []);
+      const list = Array.isArray(file.data) ? file.data : [];
+
+      if (parts.length === 1 && method === 'GET') {
+        const sorted = [...list].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+        return ok({ announcements: sorted, sha: file.sha });
+      }
+
+      if (parts.length === 1 && method === 'POST') {
+        const body = await readJson(request);
+        if (!body || !body.announcement) return fail('缺少公告数据');
+        const item = normalizeAnnouncement(body.announcement, list.length);
+        if (!item.title) return fail('请填写公告标题');
+        if (list.some((entry) => entry.id === item.id)) return fail('公告标识已存在，请重试。', 409);
+        item.order = list.reduce((max, entry) => Math.max(max, Number(entry.order) || 0), 0) + 1;
+        list.push(item);
+        const result = await writeJsonFile(
+          store,
+          'content/announcements.json',
+          list,
+          commitMessage('新建公告', item.title),
+          file.sha
+        );
+        return ok({ announcement: item, sha: result.sha });
+      }
+
+      if (parts.length === 2) {
+        const id = decodeURIComponent(parts[1]);
+        const index = list.findIndex((item) => item.id === id);
+        if (index === -1) return fail('公告不存在', 404);
+        if (method === 'PUT') {
+          const body = await readJson(request);
+          if (!body || !body.announcement) return fail('缺少公告数据');
+          const next = normalizeAnnouncement({ ...list[index], ...body.announcement }, index);
+          next.id = list[index].id;
+          if (!next.title) return fail('请填写公告标题');
+          list[index] = next;
+          const result = await writeJsonFile(
+            store,
+            'content/announcements.json',
+            list,
+            commitMessage('更新公告', next.title),
+            body.sha || file.sha
+          );
+          return ok({ announcement: next, sha: result.sha });
+        }
+        if (method === 'DELETE') {
+          const [removed] = list.splice(index, 1);
+          const result = await writeJsonFile(
+            store,
+            'content/announcements.json',
+            list,
+            commitMessage('删除公告', removed.title),
+            file.sha
+          );
+          return ok({ deleted: true, sha: result.sha });
+        }
       }
     }
 
@@ -1399,10 +1705,37 @@ export async function handleApi(request, env, store) {
       }
     }
 
-    // ---------- 分类 ----------
+    // ---------- 分类（大分类 + 子分类） ----------
     if (parts[0] === 'categories') {
       const file = await readJsonFile(store, 'content/categories.json', []);
       const list = Array.isArray(file.data) ? file.data : [];
+      const parentIdOf = (item) => String(item.parent || '').trim() || null;
+      const topLevel = list.filter((item) => !parentIdOf(item));
+      const childrenOfId = (id) => list.filter((item) => parentIdOf(item) === id);
+      // 校验分类层级：最多 8 个大分类，每个大分类最多 8 个子分类，只允许两级
+      const checkHierarchy = (category, { previous } = {}) => {
+        const parentId = parentIdOf(category);
+        if (!parentId) {
+          const others = topLevel.filter((item) => !previous || item.id !== previous.id);
+          if (others.length >= MAX_TOP_CATEGORIES) {
+            return `最多只能有 ${MAX_TOP_CATEGORIES} 个大分类，请先合并或删除后再新增。`;
+          }
+          if (previous && childrenOfId(previous.id).length > 0) {
+            return '该分类下还有子分类，不能把它变成子分类。';
+          }
+          return '';
+        }
+        if (parentId === category.id) return '上级分类不能是自己。';
+        const parent = list.find((item) => item.id === parentId || item.slug === parentId);
+        if (!parent) return '上级分类不存在。';
+        if (parentIdOf(parent)) return '分类最多两级，子分类不能再添加子分类。';
+        const siblings = childrenOfId(parent.id).filter((item) => !previous || item.id !== previous.id);
+        if (siblings.length >= MAX_CHILD_CATEGORIES) {
+          return `每个大分类最多 ${MAX_CHILD_CATEGORIES} 个子分类，请先删除后再新增。`;
+        }
+        return '';
+      };
+
       if (parts.length === 1 && method === 'GET') return ok({ categories: list, sha: file.sha });
       if (parts.length === 1 && method === 'POST') {
         const body = await readJson(request);
@@ -1412,7 +1745,14 @@ export async function handleApi(request, env, store) {
         if (list.some((item) => item.slug === category.slug || item.id === category.id)) {
           return fail('分类标识或 URL 已存在，请修改。', 409);
         }
-        category.order = list.length + 1;
+        if (category.parent) {
+          const parent = list.find((item) => item.id === category.parent || item.slug === category.parent);
+          if (parent) category.parent = parent.id;
+        }
+        const hierarchyError = checkHierarchy(category);
+        if (hierarchyError) return fail(hierarchyError, 409);
+        const siblings = category.parent ? childrenOfId(category.parent) : topLevel;
+        category.order = siblings.reduce((max, item) => Math.max(max, Number(item.order) || 0), 0) + 1;
         list.push(category);
         const result = await writeJsonFile(store, 'content/categories.json', list, commitMessage('新增分类', category.name), file.sha);
         return ok({ category, sha: result.sha });
@@ -1427,6 +1767,15 @@ export async function handleApi(request, env, store) {
           const previous = list[index];
           const next = normalizeCategory({ ...previous, ...body.category }, index);
           next.id = previous.id;
+          if (next.parent) {
+            const parent = list.find((item) => item.id === next.parent || item.slug === next.parent);
+            if (parent) next.parent = parent.id;
+          }
+          if (list.some((item) => item.id !== previous.id && item.slug === next.slug)) {
+            return fail('分类 URL 已被其他分类使用，请修改。', 409);
+          }
+          const hierarchyError = checkHierarchy(next, { previous });
+          if (hierarchyError) return fail(hierarchyError, 409);
           list[index] = next;
           const result = await writeJsonFile(store, 'content/categories.json', list, commitMessage('更新分类', next.name), body.sha || file.sha);
           let moved = 0;
@@ -1437,6 +1786,14 @@ export async function handleApi(request, env, store) {
         }
         if (method === 'DELETE') {
           const target = list[index];
+          const children = childrenOfId(target.id);
+          if (children.length > 0) {
+            return fail(
+              `该大分类下还有 ${children.length} 个子分类（${children.map((item) => item.name).join('、')}），请先删除或调整这些子分类。`,
+              409,
+              { children: children.map((item) => ({ id: item.id, name: item.name, slug: item.slug })) }
+            );
+          }
           const posts = await loadPosts(store);
           const affected = posts.filter((post) => post.category === target.slug);
           if (affected.length > 0) {

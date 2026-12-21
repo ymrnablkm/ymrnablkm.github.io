@@ -1,0 +1,152 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { marked } from 'marked';
+import { announcements, site } from '../../lib/site';
+
+export function getStaticPaths() {
+  return announcements.map((item) => ({
+    params: { id: item.id },
+    props: { item },
+  }));
+}
+
+const { item } = Astro.props;
+const typeLabel: Record<string, string> = {
+  notice: '网站通知',
+  update: '功能更新',
+  maintenance: '维护通知',
+};
+const html = marked.parse(item.body || '');
+---
+
+<Layout title={item.title} description={item.summary || item.title} noindex>
+  <article class="ann-detail" data-ann-id={item.id}>
+    <nav class="ann-detail-crumb">
+      <a href="/announcements">← 返回公告列表</a>
+    </nav>
+
+    <header class="ann-detail-head">
+      <span class="ann-detail-type">{typeLabel[item.type] || '网站通知'}</span>
+      <h1>{item.title}</h1>
+      <div class="ann-detail-meta">
+        <span>{item.date}</span>
+        <span>·</span>
+        <span>{site.name}</span>
+      </div>
+      {item.summary && <p class="ann-detail-summary">{item.summary}</p>}
+    </header>
+
+    <div class="ann-detail-body markdown-body" set:html={html} />
+
+    <footer class="ann-detail-foot">
+      <a href="/announcements" class="ann-detail-back">返回公告列表</a>
+      <a href="/me" class="ann-detail-home">回到我的</a>
+    </footer>
+  </article>
+
+  <script>
+    import { loadAnnouncementRead, markAnnouncementRead } from '../../lib/personal';
+
+    const id = document.querySelector<HTMLElement>('[data-ann-id]')?.dataset.annId || '';
+    if (id) markAnnouncementRead(id);
+
+    // 阅读后同步更新底部导航未读红点
+    const nav = document.getElementById('bottomNav');
+    const dot = nav?.querySelector<HTMLElement>('[data-ann-dot]');
+    if (nav && dot) {
+      const ids = (nav.getAttribute('data-announcement-ids') || '').split(',').filter(Boolean);
+      const read = loadAnnouncementRead();
+      dot.hidden = ids.every((item) => read.includes(item));
+    }
+  </script>
+
+  <style>
+    .ann-detail {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    .ann-detail-crumb {
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+
+    .ann-detail-crumb a {
+      color: var(--mono-text-secondary);
+      text-decoration: none;
+    }
+
+    .ann-detail-head {
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--mono-border);
+      margin-bottom: 20px;
+    }
+
+    .ann-detail-type {
+      display: inline-block;
+      margin-bottom: 8px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--mono-surface-soft);
+      font-size: 11px;
+      color: var(--mono-text-secondary);
+    }
+
+    .ann-detail-head h1 {
+      font-size: 25px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--mono-text);
+      margin-bottom: 8px;
+    }
+
+    .ann-detail-meta {
+      display: flex;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--mono-text-muted);
+    }
+
+    .ann-detail-summary {
+      margin-top: 12px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--mono-text-secondary);
+    }
+
+    .ann-detail-body {
+      padding: 18px 18px 22px;
+      border: 1px solid var(--mono-border);
+      border-radius: 18px;
+      background: var(--mono-surface);
+      font-size: 14.5px;
+    }
+
+    .ann-detail-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 22px;
+      font-size: 13px;
+    }
+
+    .ann-detail-foot a {
+      color: var(--mono-text-secondary);
+      text-decoration: none;
+    }
+
+    .ann-detail-foot a:hover {
+      color: var(--mono-text);
+    }
+
+    @media (min-width: 768px) {
+      .ann-detail-head h1 {
+        font-size: 30px;
+      }
+
+      .ann-detail-body {
+        padding: 24px 26px 28px;
+      }
+    }
+  </style>
+</Layout>

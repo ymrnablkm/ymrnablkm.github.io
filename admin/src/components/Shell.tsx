@@ -1,24 +1,25 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { navigate } from './ui';
 
-export const MENU: { path: string; label: string; icon: string }[] = [
-  { path: '/', label: '工作台', icon: '🏠' },
-  { path: '/posts', label: '文章管理', icon: '📝' },
-  { path: '/categories', label: '分类管理', icon: '🗂' },
-  { path: '/tags', label: '标签管理', icon: '🏷' },
-  { path: '/nav', label: '导航管理', icon: '🧭' },
-  { path: '/home', label: '首页管理', icon: '🖼' },
-  { path: '/pages', label: '页面管理', icon: '📄' },
+export const MENU: { path: string; label: string; icon: string; primary?: boolean }[] = [
+  { path: '/', label: '仪表盘', icon: '📊', primary: true },
+  { path: '/posts', label: '文章管理', icon: '📝', primary: true },
+  { path: '/home', label: '首页管理', icon: '🖼', primary: true },
+  { path: '/categories', label: '分类管理', icon: '🗂', primary: true },
+  { path: '/announcements', label: '公告管理', icon: '📣', primary: true },
+  { path: '/profile', label: '个人资料', icon: '👤', primary: true },
+  { path: '/analytics', label: '数据统计', icon: '📈', primary: true },
+  { path: '/settings', label: '网站设置', icon: '⚙️', primary: true },
   { path: '/media', label: '媒体库', icon: '📷' },
   { path: '/resources', label: '资源管理', icon: '📦' },
   { path: '/downloads', label: '下载统计', icon: '📥' },
   { path: '/linkcheck', label: '链接检测', icon: '🔗' },
-  { path: '/analytics', label: '访问统计', icon: '📈' },
   { path: '/backup', label: '数据备份', icon: '💾' },
-  { path: '/settings', label: '网站设置', icon: '⚙️' },
-  { path: '/seo', label: 'SEO 管理', icon: '🔍' },
   { path: '/trash', label: '回收站', icon: '🗑' },
   { path: '/history', label: '版本管理', icon: '🕘' },
+  { path: '/pages', label: '页面管理', icon: '📄' },
+  { path: '/tags', label: '标签管理', icon: '🏷' },
+  { path: '/nav', label: '导航管理', icon: '🧭' },
   { path: '/status', label: '系统状态', icon: '📡' },
   { path: '/account', label: '账号与安全', icon: '🔐' },
 ];
@@ -42,6 +43,8 @@ export function Shell({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const primary = MENU.filter((item) => item.primary);
+  const more = MENU.filter((item) => !item.primary);
 
   useEffect(() => {
     setOpen(false);
@@ -56,10 +59,24 @@ export function Shell({
           <span>网站管理中心</span>
         </div>
         <nav className="sidebar-nav">
-          {MENU.map((item) => (
+          {primary.map((item) => (
             <button
               key={item.path}
               className={`sidebar-item ${isActive(route, item.path) ? 'active' : ''}`}
+              onClick={() => {
+                navigate(item.path);
+                setOpen(false);
+              }}
+            >
+              <span className="icon">{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <div className="sidebar-group">更多工具</div>
+          {more.map((item) => (
+            <button
+              key={item.path}
+              className={`sidebar-item sidebar-item-sub ${isActive(route, item.path) ? 'active' : ''}`}
               onClick={() => {
                 navigate(item.path);
                 setOpen(false);

@@ -1,0 +1,167 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { announcements, site } from '../../lib/site';
+
+const typeLabel: Record<string, string> = {
+  notice: '网站通知',
+  update: '功能更新',
+  maintenance: '维护通知',
+};
+
+const list = announcements.map((item) => ({ ...item, typeLabel: typeLabel[item.type] || '网站通知' }));
+const ids = list.map((item) => item.id).join(',');
+---
+
+<Layout title="网站公告" description={`${site.name} 的网站公告`} noindex>
+  <div class="ann-stack">
+    <header class="ann-head">
+      <nav class="ann-crumb">
+        <a href="/me">我的</a>
+        <span>/</span>
+        <span>网站公告</span>
+      </nav>
+      <h1>网站公告</h1>
+      <p>网站通知、功能更新与维护信息都会发布在这里。</p>
+    </header>
+
+    <div class="ann-list" data-ann-list data-ann-ids={ids}>
+      {list.map((item) => (
+        <a class="ann-item" href={`/announcements/${encodeURIComponent(item.id)}`} data-ann-id={item.id}>
+          <span class="ann-item-top">
+            <span class="ann-type">{item.typeLabel}</span>
+            <span class="ann-date">{item.date}</span>
+            <span class="ann-unread" data-ann-dot hidden aria-hidden="true"></span>
+          </span>
+          <span class="ann-title">{item.title}</span>
+          {item.summary && <span class="ann-summary">{item.summary}</span>}
+        </a>
+      ))}
+    </div>
+
+    {list.length === 0 && <div class="ann-empty">暂无公告</div>}
+  </div>
+
+  <script>
+    import { loadAnnouncementRead } from '../../lib/personal';
+
+    const read = loadAnnouncementRead();
+    document.querySelectorAll<HTMLElement>('[data-ann-id]').forEach((item) => {
+      const id = item.dataset.annId || '';
+      if (!id || read.includes(id)) return;
+      item.classList.add('is-unread');
+      const dot = item.querySelector<HTMLElement>('[data-ann-dot]');
+      if (dot) dot.hidden = false;
+    });
+  </script>
+
+  <style>
+    .ann-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    .ann-crumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      color: var(--mono-text-muted);
+    }
+
+    .ann-crumb a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .ann-head h1 {
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--mono-text);
+      margin-bottom: 6px;
+    }
+
+    .ann-head p {
+      font-size: 13px;
+      color: var(--mono-text-muted);
+    }
+
+    .ann-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ann-item {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 14px 16px;
+      border: 1px solid var(--mono-border);
+      border-radius: 16px;
+      background: var(--mono-surface);
+      text-decoration: none;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .ann-item:hover {
+      border-color: var(--mono-border-strong);
+      transform: translateY(-1px);
+    }
+
+    .ann-item-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--mono-text-muted);
+    }
+
+    .ann-type {
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: var(--mono-surface-soft);
+      color: var(--mono-text-secondary);
+    }
+
+    .ann-unread {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #f53f3f;
+    }
+
+    .ann-title {
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.45;
+      color: var(--mono-text);
+    }
+
+    .ann-summary {
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--mono-text-secondary);
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .ann-item.is-unread .ann-title {
+      font-weight: 600;
+    }
+
+    .ann-empty {
+      padding: 48px 12px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--mono-text-muted);
+      border: 1px dashed var(--mono-border);
+      border-radius: 16px;
+    }
+  </style>
+</Layout>

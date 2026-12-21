@@ -10,11 +10,18 @@ export interface SocialLink {
   href: string;
 }
 
+export interface ProfileSettings {
+  avatar: string;
+  name: string;
+  bio: string;
+}
+
 export interface SiteSettings {
   name: string;
   subtitle: string;
   description: string;
   logo: string;
+  logoDark?: string;
   icon?: string;
   domain: string;
   announcement?: string;
@@ -25,6 +32,7 @@ export interface SiteSettings {
   icp: string;
   defaultCover: string;
   social: SocialLink[];
+  profile?: ProfileSettings;
   seo: {
     title: string;
     description: string;
@@ -94,6 +102,7 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
+  parent?: string | null;
   icon: string;
   description: string;
   cover: string;
@@ -135,9 +144,22 @@ export interface HomeConfig {
   hero: { title: string; subtitle: string; image: string; visible: boolean };
   slides: { id: string; image: string; title: string; link: string; visible: boolean }[];
   featured: string[];
+  hot?: { mode: 'manual' | 'auto'; items: string[]; pinFirst: string };
   modules: HomeModule[];
   footer?: string;
   categories?: string[];
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  summary: string;
+  body: string;
+  date: string;
+  type: 'notice' | 'update' | 'maintenance';
+  status: 'draft' | 'published';
+  order: number;
+  sha?: string;
 }
 
 export interface TrashItem {
@@ -200,6 +222,8 @@ export interface Bootstrap {
   tagsSha: string | null;
   nav: NavItem[];
   navSha: string | null;
+  announcements: Announcement[];
+  announcementsSha: string | null;
   posts: Post[];
   pages: Page[];
   trash: TrashItem[];
@@ -207,4 +231,5 @@ export interface Bootstrap {
   status: StatusInfo;
   downloadCounts: Record<string, number>;
   downloadSource: string;
+  viewCounts?: Record<string, number>;
 }

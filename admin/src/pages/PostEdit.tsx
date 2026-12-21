@@ -269,6 +269,11 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   };
 
   const coverUrl = post.cover;
+  const currentCategory = data.categories.find((item) => item.slug === post.category);
+  const currentTop = currentCategory?.parent
+    ? data.categories.find((item) => item.id === currentCategory.parent)
+    : currentCategory;
+  const subOptions = currentTop ? data.categories.filter((item) => item.parent === currentTop.id) : [];
 
   return (
     <div className="stack">
@@ -373,15 +378,36 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
             </div>
 
             <div className="field">
-              <label>分类</label>
-              <select className="select" value={post.category} onChange={(event) => update('category', event.target.value)}>
-                <option value="">未分类</option>
-                {data.categories.map((item) => (
-                  <option key={item.id} value={item.slug}>
-                    {item.icon} {item.name}
-                  </option>
-                ))}
-              </select>
+              <label>分类（大分类 / 子分类）</label>
+              <div className="grid-2">
+                <select
+                  className="select"
+                  value={currentTop?.slug || ''}
+                  onChange={(event) => update('category', event.target.value)}
+                >
+                  <option value="">未分类</option>
+                  {data.categories
+                    .filter((item) => !item.parent)
+                    .map((item) => (
+                      <option key={item.id} value={item.slug}>
+                        {item.icon} {item.name}
+                      </option>
+                    ))}
+                </select>
+                <select
+                  className="select"
+                  value={currentCategory?.parent ? post.category : ''}
+                  onChange={(event) => update('category', event.target.value || currentTop?.slug || '')}
+                  disabled={subOptions.length === 0}
+                >
+                  <option value="">{subOptions.length ? '选择子分类（可选）' : '该大分类没有子分类'}</option>
+                  {subOptions.map((item) => (
+                    <option key={item.id} value={item.slug}>
+                      {item.icon} {item.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="field">
@@ -491,7 +517,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                         checked={post.pinnedHome}
                         onChange={(event) => update('pinnedHome', event.target.checked)}
                       />
-                      全局/搜索置顶
+                      首页置顶（只影响首页最新发布）
                     </label>
                     <label className="checkbox">
                       <input
@@ -499,7 +525,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                         checked={post.pinnedCategory}
                         onChange={(event) => update('pinnedCategory', event.target.checked)}
                       />
-                      板块内置顶
+                      分类置顶（只影响所属分类列表）
                     </label>
                     <label className="checkbox">
                       <input
@@ -515,7 +541,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                     </label>
                   </div>
                   <p className="muted" style={{ marginTop: 6 }}>
-                    全局/搜索置顶会影响首页、全部文章与搜索结果的排序；板块内置顶只影响该文章所属分类页，两者可独立开启。
+                    首页置顶只影响首页「最新发布」区域；分类置顶只影响该文章所属分类列表。两者完全独立，可分别开启。
                   </p>
                   <p className="muted" style={{ marginTop: 4 }}>
                     热门栏置顶只影响首页「热门排行」，开启后固定排在榜单前列；未开启的文章按真实阅读数排序。
@@ -599,7 +625,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
       <div className="card">
         <div className="card-head">
-          <h2>SEO 设置</h2>
+          <h2>高级设置（SEO 标题 / 描述 / 关键词）</h2>
           <button className="link-btn" onClick={() => setSeoOpen((value) => !value)}>
             {seoOpen ? '收起' : '展开'}
           </button>
@@ -785,7 +811,13 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
         </div>
       </div>
 
-      <MediaPicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={(url) => update('cover', url)} />
+      <MediaPicker
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onPick={(urls) => {
+          if (urls[0]) update('cover', urls[0]);
+        }}
+      />
 
       {previewOpen && (
         <div className="modal-mask" onClick={(event) => event.target === event.currentTarget && setPreviewOpen(false)}>

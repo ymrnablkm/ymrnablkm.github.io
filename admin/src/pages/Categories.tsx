@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { api } from '../api';
 import { useData } from '../context';
 import type { Category } from '../types';
 import { MediaPicker } from '../components/MediaPicker';
 import { Field, Modal, useConfirm, useToast } from '../components/ui';
 
-const emptyCategory = (index: number): Category => ({
+const MAX_TOP = 8;
+const MAX_CHILD = 8;
+
+const emptyCategory = (index: number, parent: string | null = null): Category => ({
   id: '',
   name: '',
   slug: '',
+  parent,
   icon: '📁',
   description: '',
   cover: '',
@@ -28,7 +32,15 @@ export function CategoriesPage() {
   const [reassign, setReassign] = useState('none');
   const [busy, setBusy] = useState(false);
 
+  const ordered = [...data.categories].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const topLevel = ordered.filter((item) => !item.parent);
+  const childrenOf = (id: string) => ordered.filter((item) => item.parent === id);
   const countPosts = (slug: string) => data.posts.filter((post) => post.category === slug).length;
+  const countScope = (category: Category) =>
+    [category.slug, ...childrenOf(category.id).map((item) => item.slug)].reduce(
+      (sum, slug) => sum + countPosts(slug),
+      0
+    );
 
   const freshCategories = async () => {
     const result = await api<{ categories: Category[]; sha: string }>('categories');
@@ -39,6 +51,10 @@ export function CategoriesPage() {
     if (!editing) return;
     if (!editing.name.trim()) {
       toast('请填写分类名称', 'error');
+      return;
+    }
+    if (!editing.parent && !editing.id && topLevel.length >= MAX_TOP) {
+      toast(`最多只能有 ${MAX_TOP} 个大分类`, 'error');
       return;
     }
     setBusy(true);
@@ -60,9 +76,9 @@ export function CategoriesPage() {
   };
 
   const move = async (category: Category, direction: -1 | 1) => {
-    const list = [...data.categories].sort((a, b) => a.order - b.order);
-    const index = list.findIndex((item) => item.id === category.id);
-    const target = list[index + direction];
+    const siblings = category.parent ? childrenOf(category.parent) : topLevel;
+    const index = siblings.findIndex((item) => item.id === category.id);
+    const target = siblings[index + direction];
     if (!target) return;
     setBusy(true);
     try {
@@ -101,6 +117,11 @@ export function CategoriesPage() {
   };
 
   const startDelete = (category: Category) => {
+    const children = childrenOf(category.id);
+    if (children.length > 0) {
+      toast(`「${category.name}」下还有 ${children.length} 个子分类，请先删除或移动子分类`, 'error');
+      return;
+    }
     const count = countPosts(category.slug);
     if (count > 0) {
       setReassign('none');
@@ -133,13 +154,21 @@ export function CategoriesPage() {
     }
   };
 
+  const parentOptions = topLevel.filter((item) => !editing || item.id !== editing.id);
+
   return (
     <div className="stack">
       <div className="card">
         <div className="card-head">
-          <h2>分类管理（{data.categories.length}）</h2>
-          <button className="btn btn-primary" onClick={() => setEditing(emptyCategory(data.categories.length))}>
-            ＋ 新增分类
+          <h2>
+            分类管理（大分类 {topLevel.length}/{MAX_TOP}）
+          </h2>
+          <button
+            className="btn btn-primary"
+            disabled={busy || topLevel.length >= MAX_TOP}
+            onClick={() => setEditing(emptyCategory(data.categories.length, null))}
+          >
+            ＋ 新增大分类
           </button>
         </div>
         <div className="card-body" style={{ padding: 0 }}>
@@ -157,55 +186,114 @@ export function CategoriesPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.categories.map((category) => (
-                  <tr key={category.id}>
-                    <td style={{ fontSize: 20 }}>{category.icon}</td>
-                    <td>
-                      <strong>{category.name}</strong>
-                      {category.description && <div className="muted">{category.description}</div>}
-                    </td>
-                    <td className="muted">/category/{category.slug}</td>
-                    <td>{countPosts(category.slug)}</td>
-                    <td>
-                      <span className={`badge ${category.visible ? 'green' : 'gray'}`}>
-                        {category.visible ? '显示' : '隐藏'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row" style={{ gap: 4 }}>
-                        <button className="btn btn-sm" disabled={busy} onClick={() => move(category, -1)}>
-                          ↑
-                        </button>
-                        <button className="btn btn-sm" disabled={busy} onClick={() => move(category, 1)}>
-                          ↓
-                        </button>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="row" style={{ gap: 4 }}>
-                        <button className="btn btn-sm" onClick={() => setEditing({ ...category })}>
-                          编辑
-                        </button>
-                        <button className="btn btn-sm" disabled={busy} onClick={() => toggleVisible(category)}>
-                          {category.visible ? '隐藏' : '显示'}
-                        </button>
-                        <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => startDelete(category)}>
-                          删除
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {topLevel.map((category) => {
+                  const children = childrenOf(category.id);
+                  return (
+                    <Fragment key={category.id}>
+                      <tr style={{ background: 'rgba(0,0,0,0.02)' }}>
+                        <td style={{ fontSize: 20 }}>{category.icon}</td>
+                        <td>
+                          <strong>{category.name}</strong>
+                          <div className="muted">
+                            大分类 · {children.length}/{MAX_CHILD} 个子分类
+                          </div>
+                          {category.description && <div className="muted">{category.description}</div>}
+                        </td>
+                        <td className="muted">/category/{category.slug}</td>
+                        <td>{countScope(category)}</td>
+                        <td>
+                          <span className={`badge ${category.visible ? 'green' : 'gray'}`}>
+                            {category.visible ? '显示' : '隐藏'}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="row" style={{ gap: 4 }}>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => move(category, -1)}>
+                              ↑
+                            </button>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => move(category, 1)}>
+                              ↓
+                            </button>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+                            <button className="btn btn-sm" onClick={() => setEditing({ ...category })}>
+                              编辑
+                            </button>
+                            <button
+                              className="btn btn-sm"
+                              disabled={busy || children.length >= MAX_CHILD}
+                              onClick={() => setEditing(emptyCategory(children.length, category.id))}
+                            >
+                              ＋ 子分类
+                            </button>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => toggleVisible(category)}>
+                              {category.visible ? '隐藏' : '显示'}
+                            </button>
+                            <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => startDelete(category)}>
+                              删除
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {children.map((child) => (
+                        <tr key={child.id}>
+                          <td style={{ fontSize: 18, paddingLeft: 24 }}>{child.icon}</td>
+                          <td>
+                            <span className="muted">└ </span>
+                            <strong>{child.name}</strong>
+                            {child.description && <div className="muted">{child.description}</div>}
+                          </td>
+                          <td className="muted">/category/{child.slug}</td>
+                          <td>{countPosts(child.slug)}</td>
+                          <td>
+                            <span className={`badge ${child.visible ? 'green' : 'gray'}`}>
+                              {child.visible ? '显示' : '隐藏'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="row" style={{ gap: 4 }}>
+                              <button className="btn btn-sm" disabled={busy} onClick={() => move(child, -1)}>
+                                ↑
+                              </button>
+                              <button className="btn btn-sm" disabled={busy} onClick={() => move(child, 1)}>
+                                ↓
+                              </button>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="row" style={{ gap: 4 }}>
+                              <button className="btn btn-sm" onClick={() => setEditing({ ...child })}>
+                                编辑
+                              </button>
+                              <button className="btn btn-sm" disabled={busy} onClick={() => toggleVisible(child)}>
+                                {child.visible ? '隐藏' : '显示'}
+                              </button>
+                              <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => startDelete(child)}>
+                                删除
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
             {data.categories.length === 0 && <div className="empty">还没有分类，点击右上角新增。</div>}
           </div>
+          <p className="muted" style={{ padding: '8px 12px' }}>
+            最多 8 个大分类，每个大分类最多 8 个子分类；「最新」入口由系统自动生成，不需要在这里创建。
+            删除分类前会检查关联文章，有文章时必须先选择迁移目标。
+          </p>
         </div>
       </div>
 
       {editing && (
         <Modal
-          title={editing.id ? '编辑分类' : '新增分类'}
+          title={editing.id ? '编辑分类' : editing.parent ? '新增子分类' : '新增大分类'}
           onClose={() => setEditing(null)}
           footer={
             <>
@@ -235,7 +323,21 @@ export function CategoriesPage() {
                 />
               </Field>
             </div>
-            <Field label="分类 URL" hint="留空会根据名称自动生成，建议使用英文">
+            <Field label="上级分类" hint="留空为大分类；子分类只能挂在大分类下（最多两级）">
+              <select
+                className="select"
+                value={editing.parent || ''}
+                onChange={(event) => setEditing({ ...editing, parent: event.target.value || null })}
+              >
+                <option value="">（无，作为大分类）</option>
+                {parentOptions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="分类 URL" hint="留空会根据名称自动生成；修改会影响分类页地址，文章 URL 不受影响">
               <input
                 className="input"
                 value={editing.slug}
@@ -310,6 +412,7 @@ export function CategoriesPage() {
           <div className="stack">
             <div className="alert">
               分类「{deleteTarget.name}」下还有 {countPosts(deleteTarget.slug)} 篇文章，删除后这些文章会需要重新归类。
+              如需保留文章，请选择迁移目标分类。
             </div>
             <Field label="把这些文章转移到">
               <select className="select" value={reassign} onChange={(event) => setReassign(event.target.value)}>
@@ -330,7 +433,10 @@ export function CategoriesPage() {
       <MediaPicker
         open={picker}
         onClose={() => setPicker(false)}
-        onPick={(url) => editing && setEditing({ ...editing, cover: url })}
+        onPick={(urls) => {
+          const url = urls[0];
+          if (url && editing) setEditing({ ...editing, cover: url });
+        }}
       />
     </div>
   );

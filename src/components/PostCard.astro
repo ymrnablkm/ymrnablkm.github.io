@@ -166,9 +166,6 @@ const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
             </span>
           )}
           <span>📅 {new Date(post.data.date).toLocaleDateString('zh-CN')}</span>
-          <span data-card-slug={post.id} class="card-view-count hidden">
-            阅读（<span class="card-view-num">0</span>）
-          </span>
         </div>
         {visibleResources > 0 && <span class="text-primary">{visibleResources} 个下载渠道</span>}
       </div>

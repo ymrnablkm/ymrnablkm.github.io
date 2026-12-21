@@ -133,7 +133,13 @@ export function SeoPage() {
         </div>
       </div>
 
-      <MediaPicker open={picker} onClose={() => setPicker(false)} onPick={(url) => updateSeo('ogImage', url)} />
+      <MediaPicker
+        open={picker}
+        onClose={() => setPicker(false)}
+        onPick={(urls) => {
+          if (urls[0]) updateSeo('ogImage', urls[0]);
+        }}
+      />
     </div>
   );
 }

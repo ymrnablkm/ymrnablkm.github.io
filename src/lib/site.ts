@@ -1,8 +1,16 @@
 import siteData from '../../content/site.json';
 import categoriesData from '../../content/categories.json';
+import categoryMapData from '../../content/category-map.json';
 import tagsData from '../../content/tags.json';
 import navData from '../../content/nav.json';
 import homeData from '../../content/home.json';
+import announcementsData from '../../content/announcements.json';
+
+export interface Profile {
+  avatar: string;
+  name: string;
+  bio: string;
+}
 
 export interface SiteSettings {
   name: string;
@@ -20,6 +28,7 @@ export interface SiteSettings {
   icp: string;
   defaultCover: string;
   social: { label: string; href: string }[];
+  profile?: Profile;
   seo: {
     title: string;
     description: string;
@@ -32,6 +41,7 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
+  parent?: string | null;
   icon: string;
   description: string;
   cover: string;
@@ -73,9 +83,22 @@ export interface HomeSettings {
   hero: { title: string; subtitle: string; image: string; visible: boolean };
   slides: { id: string; image: string; title: string; link: string; visible: boolean }[];
   featured: string[];
+  /** 首页热门资源：手动排序或按最近 30 天有效浏览自动排序，最多 3 篇 */
+  hot?: { mode: 'manual' | 'auto'; items: string[]; pinFirst: string };
   modules: HomeModule[];
   footer?: string;
   categories?: string[];
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  summary: string;
+  body: string;
+  date: string;
+  type: 'notice' | 'update' | 'maintenance';
+  status: 'draft' | 'published';
+  order: number;
 }
 
 const rawSite = (siteData || {}) as Partial<SiteSettings>;
@@ -96,6 +119,11 @@ export const site: SiteSettings = {
   icp: rawSite.icp || '',
   defaultCover: rawSite.defaultCover || '',
   social: Array.isArray(rawSite.social) ? rawSite.social : [],
+  profile: {
+    avatar: rawSite.profile?.avatar || '',
+    name: rawSite.profile?.name || '',
+    bio: rawSite.profile?.bio || '',
+  },
   seo: {
     title: rawSite.seo?.title || rawSite.name || 'Aether Yard',
     description: rawSite.seo?.description || rawSite.description || '',
@@ -105,6 +133,16 @@ export const site: SiteSettings = {
 };
 
 export const allCategories: Category[] = Array.isArray(categoriesData) ? (categoriesData as Category[]) : [];
+
+// 旧分类 slug → 新分类 slug 的兼容映射（content/category-map.json）
+// 只影响解析，不改写文章 frontmatter，保证旧文章 URL 与内容完全不变
+const rawCategoryMap = (categoryMapData || {}) as { map?: Record<string, string> };
+export const categoryAliases: Record<string, string> = rawCategoryMap.map || {};
+
+export function resolveCategorySlug(slug?: string | null) {
+  if (!slug) return '';
+  return categoryAliases[String(slug)] || String(slug);
+}
 
 // 临时关闭的板块：保留分类入口并展示维护页，数据与文章全部保留但不在前台展示
 // 目前没有关闭的板块；如需关闭，把分类 slug 填入数组即可
@@ -121,16 +159,9 @@ export function isPostVisible(post: VisiblePost) {
   return !post.data.draft && !post.data.offline && !isCategoryClosed(post.data.category);
 }
 
-// 只在所属板块内展示的分类：其文章不出现在首页、全部文章、搜索、标签、热门排行与订阅
-export const ISOLATED_CATEGORY_SLUGS: string[] = ['老司机'];
-
-export function isCategoryIsolated(slug?: string | null) {
-  return Boolean(slug) && ISOLATED_CATEGORY_SLUGS.includes(String(slug));
-}
-
-// 前台可见且允许出现在板块外列表的文章
+// 前台可见且允许出现在板块外列表的文章（旧「老司机」隔离逻辑已废弃，此处保留统一入口）
 export function isPostListed(post: VisiblePost) {
-  return isPostVisible(post) && !isCategoryIsolated(post.data.category);
+  return isPostVisible(post);
 }
 
 // 两个新置顶字段都未写入时，回退到旧 pinned 的行为
@@ -148,8 +179,8 @@ export function isPinnedInCategory(data: { pinned?: boolean; pinnedHome?: boolea
   return hasPinFields(data) ? Boolean(data.pinnedCategory) : Boolean(data.pinned);
 }
 
-// 需要首次访问年龄与法律合规提示的分类（按真实分类 slug 判断，不匹配页面文字）
-export const AGE_GATE_CATEGORY_SLUGS: string[] = ['老司机'];
+// 需要首次访问年龄与法律合规提示的分类：旧「老司机」板块已下线，当前没有此类分类
+export const AGE_GATE_CATEGORY_SLUGS: string[] = [];
 
 export function isAgeGateCategory(slug?: string | null) {
   return Boolean(slug) && AGE_GATE_CATEGORY_SLUGS.includes(String(slug));
@@ -159,7 +190,70 @@ export const categories: Category[] = allCategories
   .filter((item) => item.visible)
   .sort((a, b) => a.order - b.order);
 
+// 大分类（parent 为空）；子分类通过 childrenOf() 取
+export const topCategories: Category[] = categories.filter((item) => !item.parent);
+
+function normalizeParent(value?: string | null) {
+  const parent = String(value || '').trim();
+  return parent || null;
+}
+
+// 某个大分类下的子分类（按 id 或 slug 匹配父级）
+export function childrenOf(parentIdOrSlug: string): Category[] {
+  const key = resolveCategorySlug(parentIdOrSlug);
+  return categories
+    .filter((item) => {
+      const parent = normalizeParent(item.parent);
+      if (!parent) return false;
+      return parent === parentIdOrSlug || parent === key;
+    })
+    .sort((a, b) => a.order - b.order);
+}
+
+// 分类页需要聚合的文章分类 slug：大分类包含其子分类
+export function categoryScopeSlugs(category: Category): string[] {
+  const children = childrenOf(category.slug);
+  return [category.slug, ...children.map((item) => item.slug)];
+}
+
+// 旧 slug 列表（category-map.json 中指向该分类的键），用于保持旧链接可用
+export function legacySlugsFor(slug: string): string[] {
+  return Object.entries(categoryAliases)
+    .filter(([, target]) => target === slug)
+    .map(([legacy]) => legacy);
+}
+
+// 系统自动生成的「最新」入口：不是后台真实分类，不需要管理员创建
+export const latestEntry = {
+  id: 'latest',
+  name: '最新',
+  slug: 'latest',
+  href: '/posts',
+  icon: '🆕',
+  description: '按发布时间从新到旧浏览全部已发布文章',
+};
+
 export const tags: Tag[] = Array.isArray(tagsData) ? (tagsData as Tag[]) : [];
+
+// 站主资料：全站统一展示（未填写时回退到网站名称 / Logo / 简介）
+export const profile: Profile = {
+  avatar: site.profile?.avatar || site.logo,
+  name: site.profile?.name || site.name,
+  bio: site.profile?.bio || site.intro || site.description,
+};
+
+// 公告与普通文章完全分离：只读取 content/announcements.json 中已发布的内容
+export const announcements: Announcement[] = (Array.isArray(announcementsData) ? announcementsData : [])
+  .filter((item) => item && item.status === 'published' && item.title)
+  .sort((a, b) => {
+    const orderDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
+    if (orderDiff !== 0) return orderDiff;
+    return String(b.date).localeCompare(String(a.date));
+  });
+
+export function announcementById(id: string) {
+  return announcements.find((item) => item.id === id);
+}
 
 export const navAll: NavItem[] = Array.isArray(navData) ? (navData as NavItem[]) : [];
 
@@ -183,6 +277,11 @@ export const home: HomeSettings = {
   },
   slides: Array.isArray(rawHome.slides) ? rawHome.slides : [],
   featured: Array.isArray(rawHome.featured) ? rawHome.featured : [],
+  hot: {
+    mode: rawHome.hot?.mode === 'manual' ? 'manual' : 'auto',
+    items: Array.isArray(rawHome.hot?.items) ? rawHome.hot.items : [],
+    pinFirst: typeof rawHome.hot?.pinFirst === 'string' ? rawHome.hot.pinFirst : '',
+  },
   categories: Array.isArray(rawHome.categories) ? rawHome.categories : [],
   footer: typeof rawHome.footer === 'string' ? rawHome.footer : '',
   modules: Array.isArray(rawHome.modules)
@@ -193,8 +292,11 @@ export const home: HomeSettings = {
       ],
 };
 
+// 按 slug 查分类：优先精确匹配，其次按旧 slug 映射解析
 export function categoryBySlug(slug: string) {
-  return allCategories.find((item) => item.slug === slug);
+  if (!slug) return undefined;
+  const resolved = resolveCategorySlug(slug);
+  return allCategories.find((item) => item.slug === resolved || item.id === resolved);
 }
 
 export function tagBySlug(slug: string) {

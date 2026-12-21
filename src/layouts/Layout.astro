@@ -1,6 +1,7 @@
 ---
 import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
+import BottomNav from '../components/BottomNav.astro';
 import { site } from '../lib/site';
 import '../styles/global.css';
 
@@ -13,6 +14,8 @@ interface Props {
   keywords?: string[];
   canonical?: string;
   noindex?: boolean;
+  /** 文章详情页使用独立操作栏，不显示普通底部导航 */
+  hideBottomNav?: boolean;
 }
 
 const {
@@ -24,6 +27,7 @@ const {
   keywords = site.seo.keywords || [],
   canonical,
   noindex = false,
+  hideBottomNav = false,
 } = Astro.props;
 
 const siteName = site.name;
@@ -115,11 +119,12 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
       <slot />
     </main>
     <Footer />
+    {!hideBottomNav && <BottomNav />}
 
     <!-- 回到顶部按钮 -->
     <button
       id="backToTop"
-      class="back-to-top fixed bottom-6 right-6 w-12 h-12 bg-primary text-white dark:text-[#0B0B0B] rounded-full shadow-lg flex items-center justify-center z-50 hover:bg-primary-dark"
+      class="back-to-top fixed bottom-24 right-6 md:bottom-28 w-12 h-12 bg-primary text-white dark:text-[#0B0B0B] rounded-full shadow-lg flex items-center justify-center z-50 hover:bg-primary-dark"
       aria-label="回到顶部"
     >
       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

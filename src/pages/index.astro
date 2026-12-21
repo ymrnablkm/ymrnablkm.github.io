@@ -1,12 +1,14 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import PostCard from '../components/PostCard.astro';
-import HotRanking from '../components/HotRanking.astro';
+import HomeHot from '../components/HomeHot.astro';
 import { getCollection } from 'astro:content';
-import { site, home, categories, isPostListed, isPinnedGlobally, isCategoryClosed } from '../lib/site';
+import { site, home, categoryBySlug, isPostListed, isPinnedGlobally } from '../lib/site';
+import { imageSrcSet } from '../lib/image-manifest';
 
 const allPosts = await getCollection('posts');
 
+// 首页最新发布：首页置顶优先，其余按发布时间倒序
 const posts = allPosts
   .filter(isPostListed)
   .sort((a, b) => {
@@ -14,212 +16,332 @@ const posts = allPosts
     return b.data.date.getTime() - a.data.date.getTime();
   });
 
-const featuredPosts = (home.featured || [])
-  .map((slug) => posts.find((post) => post.id === slug))
+const bySlug = new Map(posts.map((post) => [post.id, post]));
+
+// 精选推荐：完全由后台手动选择与排序，不自动补充
+const featured = (home.featured || [])
+  .map((slug) => bySlug.get(slug))
   .filter((post): post is (typeof posts)[number] => Boolean(post));
 
-const modules = (home.modules || []).filter((item) => item.visible);
-const latestModuleIndex = modules.findIndex((item) => item.type === 'latest');
-const hotPosts = posts.map((post) => ({
-  slug: post.id,
-  title: post.data.title,
-  hotPinned: Boolean(post.data.hotPinned),
-}));
-const homeCategories = home.categories && home.categories.length
-  ? categories.filter((item) => home.categories!.includes(item.slug))
-  : categories;
-const slides = (home.slides || []).filter((item) => item.visible && item.image);
-const heroTitle = home.hero?.title || site.name;
-const heroSubtitle = home.hero?.subtitle || site.subtitle;
+const latest = posts.slice(0, 6);
+
+// 精选需要大封面：优先封面图，其次正文第一张图片
+function coverOf(post: (typeof posts)[number]) {
+  if (post.data.cover) return post.data.cover;
+  const body = post.body || '';
+  const match =
+    body.match(/!\[[^\]]*\]\(\s*([^)\s]+)/) || body.match(/<img[^>]*\ssrc=["']([^"']+)["']/i);
+  const src = match ? match[1] : '';
+  return src && !src.startsWith('data:') ? src : '';
+}
+
+const [leadFeatured, ...restFeatured] = featured;
 ---
 
 <Layout title={site.seo.title || site.name} description={site.seo.description || site.description}>
-  {/* 公告条 */}
-  {home.announcement?.visible && home.announcement.text && (
-    <div class="mb-6 rounded-card border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-text-secondary dark:text-[#A6A6A6] flex items-start gap-2">
-      <span class="text-primary">📢</span>
-      {home.announcement.link ? (
-        <a href={home.announcement.link} class="hover:text-primary transition-colors">{home.announcement.text}</a>
-      ) : (
-        <span>{home.announcement.text}</span>
-      )}
-    </div>
-  )}
-
-  {/* 首页头部 */}
-  {home.hero?.visible && (
-    <header class="relative text-center mb-10 pt-8 pb-6">
-      {home.hero.image && (
-        <div class="absolute inset-0 -z-10 rounded-card overflow-hidden opacity-20">
-          <img src={home.hero.image} alt="" class="w-full h-full object-cover" />
-        </div>
-      )}
-      <h1 class="sr-only">{heroTitle}</h1>
-      <p class="text-lg text-text-secondary dark:text-[#A6A6A6] mb-2">{heroSubtitle}</p>
-      {site.intro && <p class="text-sm text-text-muted dark:text-[#666666] max-w-2xl mx-auto">{site.intro}</p>}
-      <p class="text-xs text-text-muted dark:text-[#666666] mt-3">
-        共 {posts.length} 篇文章 · {categories.filter((item) => !isCategoryClosed(item.slug)).length} 个分类
-      </p>
-    </header>
-  )}
-
-  {/* 轮播图 */}
-  {slides.length > 0 && (
-    <section class="mb-10">
-      <div class="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory">
-        {slides.map((slide) => (
-          <a
-            href={slide.link || '#'}
-            class="snap-start shrink-0 w-[85%] sm:w-[60%] lg:w-[45%] rounded-card overflow-hidden border border-surface-border dark:border-[#333333] group"
-          >
-            <div class="aspect-[16/9] overflow-hidden">
-              <img
-                src={slide.image}
-                alt={slide.title || '推荐'}
-                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                loading="lazy"
-              />
-            </div>
-            {slide.title && (
-              <div class="px-4 py-3 text-sm font-medium text-text-primary dark:text-[#F0F0F0]">{slide.title}</div>
-            )}
-          </a>
-        ))}
+  <div class="home-stack">
+    <!-- 精选推荐：后台手动选择，大封面展示 -->
+    <section>
+      <div class="home-section-head">
+        <h2>精选推荐</h2>
+        <a href="/posts" class="home-section-link">全部文章 →</a>
       </div>
-    </section>
-  )}
 
-  {/* 首页模块 */}
-  <div class="space-y-12">
-    {modules.map((module, moduleIndex) => {
-      if (module.type === 'latest') {
-        const list = posts.slice(0, module.limit || 12);
-        return (
-          <>
-            <section>
-              <div class="flex items-center justify-between mb-4">
-                <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0]">{module.title}</h2>
-                <a href="/posts" class="text-sm text-primary hover:underline">查看全部 →</a>
-              </div>
-              {list.length === 0 ? (
-                <div class="text-center py-16 text-text-muted dark:text-[#666666]">
-                  <div class="text-5xl mb-3">📝</div>
-                  <p>还没有文章</p>
-                </div>
+      {featured.length === 0 ? (
+        <div class="home-empty">暂无精选内容</div>
+      ) : (
+        <div class="featured-zone">
+          {leadFeatured && (
+            <a href={`/posts/${encodeURIComponent(leadFeatured.id)}`} class="featured-lead group">
+              {coverOf(leadFeatured) ? (
+                <span class="featured-lead-cover">
+                  <img
+                    src={coverOf(leadFeatured)}
+                    srcset={imageSrcSet(coverOf(leadFeatured))}
+                    sizes="(max-width: 767px) calc(100vw - 32px), 1100px"
+                    alt={leadFeatured.data.title}
+                    loading="eager"
+                    decoding="async"
+                  />
+                </span>
               ) : (
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {list.map((post, i) => <PostCard post={post} showPinned={isPinnedGlobally(post.data)} eager={i === 0} />)}
-                </div>
+                <span class="featured-lead-plain" aria-hidden="true">✦</span>
               )}
-            </section>
-            {moduleIndex === latestModuleIndex && hotPosts.length > 0 && <HotRanking posts={hotPosts} />}
-          </>
-        );
-      }
+              <span class="featured-lead-body">
+                <span class="featured-badge">精选</span>
+                <span class="featured-lead-title">{leadFeatured.data.title}</span>
+                {leadFeatured.data.description && (
+                  <span class="featured-lead-desc">{leadFeatured.data.description}</span>
+                )}
+                <span class="featured-meta">
+                  {categoryBySlug(leadFeatured.data.category)?.name || '未分类'}
+                  <span class="featured-dot">·</span>
+                  {new Date(leadFeatured.data.date).toLocaleDateString('zh-CN')}
+                </span>
+              </span>
+            </a>
+          )}
 
-      if (module.type === 'featured') {
-        const list = (module.limit ? featuredPosts.slice(0, module.limit) : featuredPosts);
-        if (list.length === 0) return null;
-        return (
-          <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-4">{module.title}</h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {list.map((post, i) => <PostCard post={post} showPinned={isPinnedGlobally(post.data)} />)}
-            </div>
-          </section>
-        );
-      }
-
-      if (module.type === 'resources') {
-        const list = posts.filter((post) => post.data.resources.some((item) => item.visible)).slice(0, module.limit || 6);
-        if (list.length === 0) return null;
-        return (
-          <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-4">{module.title}</h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {list.map((post, i) => <PostCard post={post} showPinned={isPinnedGlobally(post.data)} />)}
-            </div>
-          </section>
-        );
-      }
-
-      if (module.type === 'categories') {
-        const shownCategories = homeCategories.slice(0, 8);
-        const hasMoreCategories = homeCategories.length > 8;
-        return (
-          <section>
-            <div class="flex items-center justify-between mb-4">
-              <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0]">{module.title}</h2>
-              {hasMoreCategories && (
-                <a href="/categories" class="text-sm text-primary hover:underline">查看全部分类 →</a>
-              )}
-            </div>
-            <div class="flex flex-wrap justify-center gap-2 sm:gap-4">
-              {shownCategories.map((category) => {
-                const count = posts.filter((post) => post.data.category === category.slug).length;
-                return (
-                  <a
-                    href={`/category/${category.slug}`}
-                    class="card-hover flex w-[calc(25%_-_6px)] sm:w-[calc(25%_-_12px)] min-w-0 flex-col items-center gap-1.5 rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-2.5 text-center sm:flex-row sm:gap-4 sm:p-5 sm:text-left"
-                  >
-                    <span class="text-2xl leading-none sm:text-3xl">{category.icon || '📁'}</span>
-                    <span class="min-w-0 w-full sm:w-auto">
-                      <span class="block text-xs font-medium text-text-primary dark:text-[#F0F0F0] break-words sm:text-base">
-                        {category.name}
-                      </span>
-                      <span class="hidden text-xs text-text-muted dark:text-[#666666] line-clamp-1 sm:block">
-                        {isCategoryClosed(category.slug) ? '维护中' : category.description || `${count} 篇文章`}
-                      </span>
+          {restFeatured.length > 0 && (
+            <div class="featured-grid">
+              {restFeatured.map((post) => (
+                <a href={`/posts/${encodeURIComponent(post.id)}`} class="featured-card group">
+                  {coverOf(post) && (
+                    <span class="featured-card-cover">
+                      <img
+                        src={coverOf(post)}
+                        srcset={imageSrcSet(coverOf(post))}
+                        sizes="(max-width: 767px) calc(50vw - 24px), 320px"
+                        alt={post.data.title}
+                        loading="lazy"
+                        decoding="async"
+                      />
                     </span>
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-        );
-      }
-
-      if (module.type === 'text') {
-        return (
-          <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-3">{module.title}</h2>
-            <p class="text-sm text-text-secondary dark:text-[#A6A6A6] whitespace-pre-wrap leading-relaxed">
-              {module.text}
-            </p>
-          </section>
-        );
-      }
-
-      if (module.type === 'links') {
-        const links = module.links || [];
-        if (links.length === 0) return null;
-        return (
-          <section>
-            <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-3">{module.title}</h2>
-            <div class="flex flex-wrap gap-3">
-              {links.map((link) => (
-                <a
-                  href={link.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  class="px-4 py-2 rounded-lg border border-surface-border dark:border-[#333333] text-sm text-text-secondary dark:text-[#A6A6A6] hover:border-primary hover:text-primary transition-colors"
-                >
-                  {link.label}
+                  )}
+                  <span class="featured-card-title">{post.data.title}</span>
+                  <span class="featured-meta">
+                    {categoryBySlug(post.data.category)?.name || '未分类'}
+                    <span class="featured-dot">·</span>
+                    {new Date(post.data.date).toLocaleDateString('zh-CN')}
+                  </span>
                 </a>
               ))}
             </div>
-          </section>
-        );
-      }
-
-      return null;
-    })}
-    {latestModuleIndex === -1 && hotPosts.length > 0 && <HotRanking posts={hotPosts} />}
-  </div>
-
-  {home.footer && (
-    <section class="mt-12 rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-6">
-      <p class="text-sm text-text-secondary dark:text-[#A6A6A6] whitespace-pre-wrap leading-relaxed">{home.footer}</p>
+          )}
+        </div>
+      )}
     </section>
-  )}
+
+    <!-- 热门资源：最多 3 篇，精选已自动排除 -->
+    <HomeHot posts={posts} featured={featured.map((post) => post.id)} />
+
+    <!-- 最新发布：默认 6 篇 -->
+    <section>
+      <div class="home-section-head">
+        <h2>最新发布</h2>
+        <a href="/posts" class="home-section-link">查看全部 →</a>
+      </div>
+      {latest.length === 0 ? (
+        <div class="home-empty">还没有文章</div>
+      ) : (
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {latest.map((post, index) => (
+            <PostCard post={post} showPinned={isPinnedGlobally(post.data)} eager={index === 0} />
+          ))}
+        </div>
+      )}
+    </section>
+  </div>
 </Layout>
+
+<style>
+  .home-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+
+  .home-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .home-section-head h2 {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--mono-text);
+  }
+
+  .home-section-link {
+    font-size: 13px;
+    color: var(--mono-text-secondary);
+    text-decoration: none;
+  }
+
+  .home-section-link:hover {
+    color: var(--mono-text);
+  }
+
+  .home-empty {
+    border: 1px dashed var(--mono-border);
+    border-radius: 16px;
+    padding: 34px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+  }
+
+  .featured-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .featured-lead {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--mono-border);
+    background: var(--mono-surface);
+    border-radius: 20px;
+    overflow: hidden;
+    text-decoration: none;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    box-shadow: var(--mono-shadow);
+  }
+
+  .featured-lead:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--mono-shadow-hover);
+  }
+
+  .featured-lead-cover {
+    display: block;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--mono-surface-soft);
+  }
+
+  .featured-lead-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.5s ease;
+  }
+
+  .featured-lead:hover .featured-lead-cover img {
+    transform: scale(1.03);
+  }
+
+  .featured-lead-plain {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 7;
+    font-size: 34px;
+    color: var(--mono-text-muted);
+    background: var(--mono-surface-soft);
+  }
+
+  .featured-lead-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px 18px 18px;
+  }
+
+  .featured-badge {
+    align-self: flex-start;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--mono-ink);
+    color: #ffffff;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+  }
+
+  .featured-lead-title {
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--mono-text);
+  }
+
+  .featured-lead-desc {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--mono-text-secondary);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .featured-meta {
+    font-size: 11.5px;
+    color: var(--mono-text-muted);
+  }
+
+  .featured-dot {
+    margin: 0 4px;
+  }
+
+  .featured-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .featured-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px;
+    border: 1px solid var(--mono-border);
+    background: var(--mono-surface);
+    border-radius: 16px;
+    text-decoration: none;
+    transition: transform 0.22s ease, border-color 0.22s ease;
+  }
+
+  .featured-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--mono-border-strong);
+  }
+
+  .featured-card-cover {
+    display: block;
+    aspect-ratio: 4 / 3;
+    border-radius: 11px;
+    overflow: hidden;
+    background: var(--mono-surface-soft);
+  }
+
+  .featured-card-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .featured-card-title {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--mono-text);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  @media (min-width: 768px) {
+    .home-stack {
+      gap: 48px;
+    }
+
+    .home-section-head h2 {
+      font-size: 23px;
+    }
+
+    .featured-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .featured-lead-body {
+      padding: 20px 24px 22px;
+    }
+
+    .featured-lead-title {
+      font-size: 24px;
+    }
+
+    .featured-lead-desc {
+      font-size: 14px;
+    }
+  }
+</style>

@@ -50,12 +50,35 @@ function navIcon(href: string) {
         </svg>
       </button>
 
-      <!-- 文字 Logo：手机端正中，电脑端靠左 -->
+      <!-- 品牌栏：浅色黑色 Logo，深色白色 Logo，保持透明背景 -->
       <a
         href="/"
-        class="absolute left-1/2 -translate-x-1/2 md:static md:translate-x-0 text-xl font-bold text-primary whitespace-nowrap"
+        class="brand-bar absolute left-1/2 -translate-x-1/2 md:static md:translate-x-0"
+        aria-label={site.name}
       >
-        {site.name}
+        <img
+          src={site.logo}
+          srcset={imageSrcSet(site.logo)}
+          sizes="30px"
+          alt=""
+          class="brand-logo dark:hidden"
+          width="30"
+          height="30"
+          loading="eager"
+          decoding="async"
+        />
+        <img
+          src={site.logoDark}
+          srcset={imageSrcSet(site.logoDark)}
+          sizes="30px"
+          alt=""
+          class="brand-logo hidden dark:block"
+          width="30"
+          height="30"
+          loading="eager"
+          decoding="async"
+        />
+        <span class="brand-name">{site.name}</span>
       </a>
 
       <!-- 电脑端导航 -->
@@ -266,6 +289,46 @@ function navIcon(href: string) {
 </script>
 
 <style>
+  .brand-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    text-decoration: none;
+  }
+
+  .brand-logo {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    object-fit: contain;
+    background: transparent;
+  }
+
+  .brand-name {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--mono-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 46vw;
+  }
+
+  @media (min-width: 768px) {
+    .brand-logo {
+      width: 30px;
+      height: 30px;
+      flex-basis: 30px;
+    }
+
+    .brand-name {
+      font-size: 19px;
+      max-width: none;
+    }
+  }
+
   .side-panel {
     display: flex;
     flex-direction: column;

@@ -1,0 +1,736 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { getCollection } from 'astro:content';
+import { profile, announcements, site, isPostVisible } from '../lib/site';
+
+const posts = (await getCollection('posts')).filter(isPostVisible);
+const index = posts.map((post) => ({
+  slug: post.id,
+  title: post.data.title,
+  cover: post.data.cover || '',
+  date: post.data.date.toISOString().slice(0, 10),
+}));
+
+const announcementIds = announcements.map((item) => item.id).join(',');
+const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
+---
+
+<Layout title="我的" description={`${site.name} · 个人空间`} noindex>
+  <div class="me-stack">
+    <!-- 统一头像 / 名称 / 简介 -->
+    <section class="me-profile">
+      <div class="me-avatar">
+        {profile.avatar ? (
+          <img src={profile.avatar} alt={profile.name} width="64" height="64" loading="eager" />
+        ) : (
+          <span>{profile.name.slice(0, 1)}</span>
+        )}
+      </div>
+      <div class="me-profile-main">
+        <h1 class="me-name">{profile.name}</h1>
+        <p class="me-bio">{profile.bio}</p>
+      </div>
+    </section>
+
+    <!-- 公告入口：仅从这里进入，首页不出现公告 -->
+    <a class="me-entry me-announcement-entry" href="/announcements" data-ann-entry data-ann-ids={announcementIds}>
+      <span class="me-entry-icon" aria-hidden="true">📣</span>
+      <span class="me-entry-main">
+        <span class="me-entry-title">网站公告</span>
+        <span class="me-entry-desc">查看网站通知、功能更新与维护信息</span>
+      </span>
+      <span class="me-unread" data-ann-unread hidden>0</span>
+      <span class="me-entry-arrow" aria-hidden="true">›</span>
+    </a>
+
+    <!-- 我的收藏 -->
+    <section class="me-section" data-favorites-section>
+      <div class="me-section-head">
+        <h2>我的收藏 <em data-fav-count>0</em></h2>
+        <button type="button" class="me-text-btn" data-clear-favorites>清空</button>
+      </div>
+      <div class="me-list" data-favorites-list></div>
+      <p class="me-empty" data-favorites-empty hidden>还没有收藏任何文章</p>
+    </section>
+
+    <!-- 浏览历史 -->
+    <section class="me-section" data-history-section>
+      <div class="me-section-head">
+        <h2>浏览历史 <em data-history-count>0</em></h2>
+        <div class="me-section-actions">
+          <label class="me-switch">
+            <input type="checkbox" data-history-toggle checked />
+            <span>记录</span>
+          </label>
+          <button type="button" class="me-text-btn" data-clear-history>清空</button>
+        </div>
+      </div>
+      <div class="me-list" data-history-list></div>
+      <p class="me-empty" data-history-empty hidden>还没有浏览记录</p>
+    </section>
+
+    <!-- 个人空间数据管理 -->
+    <section class="me-section">
+      <div class="me-section-head">
+        <h2>个人空间</h2>
+      </div>
+      <button type="button" class="me-entry me-manage-entry" data-open-sheet>
+        <span class="me-entry-icon" aria-hidden="true">🗂</span>
+        <span class="me-entry-main">
+          <span class="me-entry-title">数据管理</span>
+          <span class="me-entry-desc">导出或导入收藏与浏览历史（仅本地 JSON）</span>
+        </span>
+        <span class="me-entry-arrow" aria-hidden="true">›</span>
+      </button>
+      <p class="me-note">所有个人数据只保存在当前浏览器，不注册、不登录、不上传服务器。</p>
+    </section>
+  </div>
+
+  <!-- 个人空间底部面板 -->
+  <div class="me-sheet-mask" data-sheet hidden>
+    <div class="me-sheet" role="dialog" aria-modal="true" aria-label="个人空间数据管理">
+      <div class="me-sheet-head">
+        <strong>个人空间数据</strong>
+        <button type="button" class="me-text-btn" data-close-sheet>关闭</button>
+      </div>
+      <div class="me-sheet-body">
+        <button type="button" class="me-sheet-btn" data-export>导出个人空间</button>
+        <div class="me-sheet-import">
+          <div class="me-import-modes">
+            <label class="me-radio">
+              <input type="radio" name="importMode" value="merge" checked />
+              合并并去重（推荐）
+            </label>
+            <label class="me-radio">
+              <input type="radio" name="importMode" value="replace" />
+              完全替换
+            </label>
+          </div>
+          <button type="button" class="me-sheet-btn" data-import>导入个人空间</button>
+          <input type="file" accept="application/json,.json" data-import-file hidden />
+        </div>
+        <p class="me-sheet-status" data-sheet-status aria-live="polite"></p>
+        <p class="me-sheet-hint">文件名示例：AetherYard-Personal-Backup-YYYY-MM-DD.json</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="application/json" id="postIndex" set:html={indexJson}></script>
+
+  <script>
+    import {
+      buildPersonalBackup,
+      clearFavorites,
+      clearHistory,
+      importPersonalBackup,
+      loadAnnouncementRead,
+      loadFavorites,
+      loadHistory,
+      loadSettings,
+      personalBackupFileName,
+      removeFavorite,
+      removeHistory,
+      setHistoryEnabled,
+      type FavoriteEntry,
+      type HistoryEntry,
+    } from '../lib/personal';
+
+    const indexRaw = document.getElementById('postIndex')?.textContent || '[]';
+    let postIndex: Record<string, { slug: string; title: string; cover: string; date: string }> = {};
+    try {
+      const list = JSON.parse(indexRaw);
+      if (Array.isArray(list)) {
+        list.forEach((item) => {
+          if (item && item.slug) postIndex[item.slug] = item;
+        });
+      }
+    } catch (error) {
+      postIndex = {};
+    }
+
+    const fmtDate = (value: number) => {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+
+    function itemHtml(entry: { slug: string; title: string; cover: string }, meta: string, kind: 'fav' | 'history') {
+      const live = postIndex[entry.slug];
+      const title = live?.title || entry.title || entry.slug;
+      const cover = live?.cover || entry.cover || '';
+      const valid = Boolean(live);
+      return `
+        <div class="me-item" data-slug="${escapeAttr(entry.slug)}">
+          ${
+            cover
+              ? `<span class="me-item-cover"><img src="${escapeAttr(cover)}" alt="" loading="lazy" decoding="async" /></span>`
+              : '<span class="me-item-cover me-item-cover-empty" aria-hidden="true">✦</span>'
+          }
+          <span class="me-item-main">
+            ${
+              valid
+                ? `<a class="me-item-title" href="/posts/${encodeURIComponent(entry.slug)}">${escapeHtml(title)}</a>`
+                : `<span class="me-item-title is-invalid">${escapeHtml(title)}</span>`
+            }
+            <span class="me-item-meta">${escapeHtml(meta)}${valid ? '' : ' · 文章已失效'}</span>
+          </span>
+          <button type="button" class="me-item-remove" data-remove-${kind} aria-label="移除">✕</button>
+        </div>`;
+    }
+
+    function escapeHtml(value: string) {
+      return String(value).replace(/[&<>"']/g, (ch) => {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch;
+      });
+    }
+
+    function escapeAttr(value: string) {
+      return escapeHtml(value).replace(/`/g, '&#96;');
+    }
+
+    const favoritesList = document.querySelector<HTMLElement>('[data-favorites-list]');
+    const favoritesEmpty = document.querySelector<HTMLElement>('[data-favorites-empty]');
+    const favoritesCount = document.querySelector<HTMLElement>('[data-fav-count]');
+    const historyList = document.querySelector<HTMLElement>('[data-history-list]');
+    const historyEmpty = document.querySelector<HTMLElement>('[data-history-empty]');
+    const historyCount = document.querySelector<HTMLElement>('[data-history-count]');
+    const historyToggle = document.querySelector<HTMLInputElement>('[data-history-toggle]');
+
+    function renderFavorites() {
+      const list = loadFavorites();
+      if (favoritesCount) favoritesCount.textContent = String(list.length);
+      if (favoritesList) {
+        favoritesList.innerHTML = list.map((item: FavoriteEntry) => itemHtml(item, fmtDate(item.savedAt), 'fav')).join('');
+      }
+      if (favoritesEmpty) favoritesEmpty.hidden = list.length > 0;
+    }
+
+    function renderHistory() {
+      const list = loadHistory();
+      if (historyCount) historyCount.textContent = String(list.length);
+      if (historyList) {
+        historyList.innerHTML = list.map((item: HistoryEntry) => itemHtml(item, fmtDate(item.viewedAt), 'history')).join('');
+      }
+      if (historyEmpty) historyEmpty.hidden = list.length > 0;
+    }
+
+    document.querySelector('[data-clear-favorites]')?.addEventListener('click', () => {
+      if (!loadFavorites().length) return;
+      if (!window.confirm('确定清空全部收藏吗？此操作不可恢复。')) return;
+      clearFavorites();
+      renderFavorites();
+    });
+
+    document.querySelector('[data-clear-history]')?.addEventListener('click', () => {
+      if (!loadHistory().length) return;
+      if (!window.confirm('确定清空全部浏览历史吗？')) return;
+      clearHistory();
+      renderHistory();
+    });
+
+    favoritesList?.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement).closest('[data-remove-fav]');
+      if (!target) return;
+      const row = target.closest('[data-slug]') as HTMLElement | null;
+      if (!row?.dataset.slug) return;
+      removeFavorite(row.dataset.slug);
+      renderFavorites();
+    });
+
+    historyList?.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement).closest('[data-remove-history]');
+      if (!target) return;
+      const row = target.closest('[data-slug]') as HTMLElement | null;
+      if (!row?.dataset.slug) return;
+      removeHistory(row.dataset.slug);
+      renderHistory();
+    });
+
+    if (historyToggle) {
+      historyToggle.checked = loadSettings().historyEnabled;
+      historyToggle.addEventListener('change', () => {
+        setHistoryEnabled(historyToggle.checked);
+      });
+    }
+
+    // 公告未读提示
+    const annEntry = document.querySelector<HTMLElement>('[data-ann-entry]');
+    const annUnread = document.querySelector<HTMLElement>('[data-ann-unread]');
+    if (annEntry && annUnread) {
+      const ids = (annEntry.dataset.annIds || '').split(',').filter(Boolean);
+      const read = loadAnnouncementRead();
+      const unread = ids.filter((id) => !read.includes(id)).length;
+      annUnread.textContent = String(unread);
+      annUnread.hidden = unread === 0;
+    }
+
+    // 底部面板
+    const sheet = document.querySelector<HTMLElement>('[data-sheet]');
+    const statusEl = document.querySelector<HTMLElement>('[data-sheet-status]');
+    const fileInput = document.querySelector<HTMLInputElement>('[data-import-file]');
+    const setStatus = (text: string, isError = false) => {
+      if (!statusEl) return;
+      statusEl.textContent = text;
+      statusEl.classList.toggle('is-error', isError);
+    };
+
+    document.querySelector('[data-open-sheet]')?.addEventListener('click', () => {
+      if (!sheet) return;
+      sheet.hidden = false;
+      document.body.classList.add('me-sheet-open');
+    });
+    document.querySelector('[data-close-sheet]')?.addEventListener('click', () => {
+      if (!sheet) return;
+      sheet.hidden = true;
+      document.body.classList.remove('me-sheet-open');
+    });
+    sheet?.addEventListener('click', (event) => {
+      if (event.target === sheet) {
+        sheet.hidden = true;
+        document.body.classList.remove('me-sheet-open');
+      }
+    });
+
+    document.querySelector('[data-export]')?.addEventListener('click', () => {
+      const data = buildPersonalBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = personalBackupFileName();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setStatus(`已导出 ${data.favorites.length} 条收藏、${data.history.length} 条浏览历史`);
+    });
+
+    document.querySelector('[data-import]')?.addEventListener('click', () => {
+      fileInput?.click();
+    });
+
+    fileInput?.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      const mode = (document.querySelector<HTMLInputElement>('input[name="importMode"]:checked')?.value || 'merge') as
+        | 'merge'
+        | 'replace';
+      if (mode === 'replace' && !window.confirm('完全替换会清空当前浏览器中的收藏和浏览历史，确定继续吗？')) {
+        fileInput.value = '';
+        return;
+      }
+      try {
+        const text = await file.text();
+        const result = importPersonalBackup(text, mode);
+        renderFavorites();
+        renderHistory();
+        if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
+        setStatus(`导入成功：收藏 ${result.favorites} 条，浏览历史 ${result.history} 条`);
+      } catch (error) {
+        setStatus((error as Error).message || '导入失败，现有数据未被修改', true);
+      } finally {
+        fileInput.value = '';
+      }
+    });
+
+    renderFavorites();
+    renderHistory();
+  </script>
+
+  <style>
+    .me-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      max-width: 760px;
+      margin: 0 auto;
+    }
+
+    .me-profile {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 22px 20px;
+      border: 1px solid var(--mono-border);
+      border-radius: 20px;
+      background: var(--mono-surface);
+    }
+
+    .me-avatar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 64px;
+      height: 64px;
+      flex: 0 0 64px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--mono-ink);
+      color: #ffffff;
+      font-size: 24px;
+      font-weight: 600;
+    }
+
+    .me-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .me-profile-main {
+      min-width: 0;
+    }
+
+    .me-name {
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--mono-text);
+      margin-bottom: 4px;
+    }
+
+    .me-bio {
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--mono-text-secondary);
+    }
+
+    .me-entry {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 15px 16px;
+      border: 1px solid var(--mono-border);
+      border-radius: 16px;
+      background: var(--mono-surface);
+      color: inherit;
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .me-entry:hover {
+      border-color: var(--mono-border-strong);
+      transform: translateY(-1px);
+    }
+
+    .me-entry-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      flex: 0 0 38px;
+      border-radius: 12px;
+      background: var(--mono-surface-soft);
+      font-size: 18px;
+    }
+
+    .me-entry-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .me-entry-title {
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--mono-text);
+    }
+
+    .me-entry-desc {
+      font-size: 12px;
+      color: var(--mono-text-muted);
+    }
+
+    .me-entry-arrow {
+      color: var(--mono-text-muted);
+      font-size: 18px;
+    }
+
+    .me-unread {
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #f53f3f;
+      color: #ffffff;
+      font-size: 11px;
+      line-height: 20px;
+      text-align: center;
+    }
+
+    .me-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .me-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .me-section-head h2 {
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--mono-text);
+    }
+
+    .me-section-head em {
+      font-style: normal;
+      font-size: 12px;
+      color: var(--mono-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .me-section-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .me-text-btn {
+      border: none;
+      background: none;
+      padding: 2px 4px;
+      font-size: 12.5px;
+      color: var(--mono-text-muted);
+      cursor: pointer;
+    }
+
+    .me-text-btn:hover {
+      color: var(--mono-text);
+    }
+
+    .me-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--mono-text-muted);
+    }
+
+    .me-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .me-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      border: 1px solid var(--mono-border);
+      border-radius: 14px;
+      background: var(--mono-surface);
+    }
+
+    .me-item-cover {
+      width: 52px;
+      height: 52px;
+      flex: 0 0 52px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--mono-surface-soft);
+    }
+
+    .me-item-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .me-item-cover-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--mono-text-muted);
+      font-size: 18px;
+    }
+
+    .me-item-main {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .me-item-title {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--mono-text);
+      text-decoration: none;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .me-item-title:hover {
+      text-decoration: underline;
+    }
+
+    .me-item-title.is-invalid {
+      color: var(--mono-text-muted);
+    }
+
+    .me-item-meta {
+      font-size: 11.5px;
+      color: var(--mono-text-muted);
+    }
+
+    .me-item-remove {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--mono-text-muted);
+      cursor: pointer;
+    }
+
+    .me-item-remove:hover {
+      background: var(--mono-surface-soft);
+      color: var(--mono-text);
+    }
+
+    .me-empty {
+      padding: 28px 12px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--mono-text-muted);
+      border: 1px dashed var(--mono-border);
+      border-radius: 14px;
+    }
+
+    .me-note {
+      font-size: 11.5px;
+      color: var(--mono-text-muted);
+      line-height: 1.6;
+    }
+
+    .me-manage-entry {
+      margin-bottom: 0;
+    }
+
+    .me-sheet-mask[hidden] {
+      display: none;
+    }
+
+    .me-sheet-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.42);
+      padding: 0;
+    }
+
+    .me-sheet {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 10px calc(10px + env(safe-area-inset-bottom, 0px));
+      border-radius: 20px;
+      background: #ffffff;
+      color: #111111;
+      box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.28);
+      overflow: hidden;
+    }
+
+    :global(.dark) .me-sheet {
+      background: #1b1b1b;
+      color: #f0f0f0;
+    }
+
+    .me-sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 18px 10px;
+      font-size: 15px;
+    }
+
+    .me-sheet-body {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 6px 18px 18px;
+    }
+
+    .me-sheet-btn {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid var(--mono-border);
+      border-radius: 12px;
+      background: var(--mono-surface);
+      color: var(--mono-text);
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .me-sheet-btn:hover {
+      border-color: var(--mono-border-strong);
+    }
+
+    .me-sheet-import {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .me-import-modes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--mono-text-secondary);
+    }
+
+    .me-radio {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .me-sheet-status {
+      min-height: 18px;
+      font-size: 12.5px;
+      color: var(--mono-text-secondary);
+    }
+
+    .me-sheet-status.is-error {
+      color: #f53f3f;
+    }
+
+    .me-sheet-hint {
+      font-size: 11.5px;
+      color: var(--mono-text-muted);
+    }
+
+    @media (min-width: 768px) {
+      .me-section-head h2 {
+        font-size: 17px;
+      }
+
+      .me-sheet {
+        margin-bottom: 28px;
+      }
+    }
+  </style>
+</Layout>

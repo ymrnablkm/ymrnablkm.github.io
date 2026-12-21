@@ -8,6 +8,9 @@ dist/
 # 本地开发数据库（dev-server 的 SQLite 文件）
 .data/
 
+# 开发过程中的本地数据快照（不提交）
+.backup/
+
 # 后台构建产物（构建时由 npm run build 自动生成）
 public/admin/app/
 

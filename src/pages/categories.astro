@@ -1,36 +1,74 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { getCollection } from 'astro:content';
-import { categories, site, isPostVisible, isCategoryClosed } from '../lib/site';
+import { topCategories, childrenOf, categoryScopeSlugs, latestEntry, site, isPostVisible, isCategoryClosed } from '../lib/site';
 
 const posts = (await getCollection('posts')).filter(isPostVisible);
+
+function countOf(slugs: string[]) {
+  return posts.filter((post) => slugs.includes(post.data.category || '')).length;
+}
 ---
 
 <Layout title="全部分类" description={`${site.name} 的全部分类`}>
   <header class="mb-8">
     <h1 class="text-3xl font-bold text-text-primary dark:text-[#F0F0F0] mb-2">全部分类</h1>
-    <p class="text-sm text-text-muted dark:text-[#666666]">共 {categories.length} 个分类</p>
+    <p class="text-sm text-text-muted dark:text-[#666666]">
+      共 {topCategories.length} 个分类 · {posts.length} 篇文章
+    </p>
   </header>
 
-  <div class="flex flex-wrap justify-center gap-2 sm:gap-4">
-    {categories.map((category) => {
-      const count = posts.filter((post) => post.data.category === category.slug).length;
+  {/* 「最新」为系统自动生成的入口，不是后台真实分类 */}
+  <a
+    href={latestEntry.href}
+    class="card-hover mb-6 flex items-center gap-4 rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-4"
+  >
+    <span class="text-3xl leading-none">{latestEntry.icon}</span>
+    <span class="min-w-0">
+      <span class="block text-base font-medium text-text-primary dark:text-[#F0F0F0]">{latestEntry.name}</span>
+      <span class="block text-xs text-text-muted dark:text-[#666666]">{latestEntry.description}</span>
+    </span>
+  </a>
+
+  <div class="space-y-4">
+    {topCategories.map((category) => {
+      const children = childrenOf(category.slug);
+      const count = countOf(categoryScopeSlugs(category));
+      const closed = isCategoryClosed(category.slug);
       return (
-        <a
-          href={`/category/${category.slug}`}
-          class="card-hover flex w-[calc(25%_-_6px)] sm:w-[calc(25%_-_12px)] min-w-0 flex-col items-center gap-1.5 rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-2.5 text-center sm:flex-row sm:gap-4 sm:p-5 sm:text-left"
-        >
-          <span class="text-2xl leading-none sm:text-3xl">{category.icon || '📁'}</span>
-          <span class="min-w-0 w-full sm:w-auto">
-            <span class="block text-xs font-medium text-text-primary dark:text-[#F0F0F0] break-words sm:text-base">
-              {category.name}
+        <section class="rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-5">
+          <a href={`/category/${category.slug}`} class="flex items-center gap-4 group">
+            <span class="text-3xl leading-none">{category.icon || '📁'}</span>
+            <span class="min-w-0">
+              <span class="block text-lg font-semibold text-text-primary dark:text-[#F0F0F0] group-hover:text-primary transition-colors">
+                {category.name}
+              </span>
+              <span class="block text-xs text-text-muted dark:text-[#666666]">
+                {closed ? '维护中' : category.description || `${count} 篇文章`}
+                {!closed && children.length > 0 && ` · ${children.length} 个子分类`}
+              </span>
             </span>
-            <span class="hidden text-xs text-text-muted dark:text-[#666666] line-clamp-1 sm:block">
-              {isCategoryClosed(category.slug) ? '维护中' : category.description || `${count} 篇文章`}
-            </span>
-          </span>
-        </a>
+          </a>
+          {!closed && children.length > 0 && (
+            <div class="flex gap-2 mt-4 overflow-x-auto flex-nowrap pb-1" style="scrollbar-width:none;">
+              {children.map((child) => (
+                <a
+                  href={`/category/${child.slug}`}
+                  class="shrink-0 text-xs px-3 py-1.5 rounded-full border border-surface-border dark:border-[#333333] text-text-secondary dark:text-[#A6A6A6] hover:border-primary hover:text-primary transition-colors"
+                >
+                  {child.icon && `${child.icon} `}{child.name}（{countOf([child.slug])}）
+                </a>
+              ))}
+            </div>
+          )}
+        </section>
       );
     })}
+    {topCategories.length === 0 && (
+      <div class="text-center py-20 text-text-muted dark:text-[#666666]">
+        <div class="text-5xl mb-3">📂</div>
+        <p>还没有分类</p>
+      </div>
+    )}
   </div>
 </Layout>

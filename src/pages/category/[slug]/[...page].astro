@@ -3,7 +3,26 @@ import Layout from '../../../layouts/Layout.astro';
 import PostCard from '../../../components/PostCard.astro';
 import Pagination from '../../../components/Pagination.astro';
 import { getCollection } from 'astro:content';
-import { categories, isPostVisible, isPinnedInCategory, isCategoryClosed } from '../../../lib/site';
+import {
+  categories,
+  childrenOf,
+  categoryScopeSlugs,
+  legacySlugsFor,
+  resolveCategorySlug,
+  isPostVisible,
+  isPinnedInCategory,
+  isCategoryClosed,
+  site,
+} from '../../../lib/site';
+
+const PAGE_SIZE = 6;
+
+function sortPosts<T extends { data: any }>(list: T[]) {
+  return list.sort((a, b) => {
+    if (isPinnedInCategory(a.data) !== isPinnedInCategory(b.data)) return isPinnedInCategory(a.data) ? -1 : 1;
+    return b.data.date.getTime() - a.data.date.getTime();
+  });
+}
 
 export async function getStaticPaths({ paginate }) {
   const allPosts = (await getCollection('posts'))
@@ -14,66 +33,144 @@ export async function getStaticPaths({ paginate }) {
     });
 
   return categories.flatMap((category) => {
+    // 大分类页面聚合其子分类的文章，子分类页面只显示自己的文章
+    const scope = categoryScopeSlugs(category);
     const posts = isCategoryClosed(category.slug)
       ? []
-      : allPosts.filter((post) => post.data.category === category.slug);
-    return paginate(posts, {
-      pageSize: 6,
-      params: { slug: category.slug },
-      props: { category },
-    });
+      : allPosts.filter((post) => scope.includes(post.data.category || ''));
+
+    const mapRoutes = (slug: string, legacy: boolean) => {
+      const routes = paginate(posts, {
+        pageSize: 6,
+        params: { slug },
+        props: { category, routeSlug: slug, canonicalSlug: category.slug, legacy, scopePosts: posts },
+      });
+      // 第一页携带该大分类下的全部文章，供子分类无刷新切换
+      if (routes[0]) routes[0].props = { ...routes[0].props, scopePosts: posts };
+      return routes;
+    };
+
+    const routes = mapRoutes(category.slug, false);
+
+    // 旧 slug 兼容：内容与新 slug 完全一致，canonical 指向新地址并标记 noindex
+    for (const legacySlug of legacySlugsFor(category.slug)) {
+      const legacyRoutes = mapRoutes(legacySlug, true);
+      // 旧地址只保留第一页，避免重复生成大量分页
+      routes.push(legacyRoutes[0]);
+    }
+
+    return routes.filter(Boolean);
   });
 }
 
-const { category, page } = Astro.props;
+const { category, page, routeSlug, canonicalSlug, legacy, scopePosts } = Astro.props;
 const posts = page.data;
 const closed = isCategoryClosed(category.slug);
+const canonicalPath = `/category/${canonicalSlug}`;
+const base = (site.domain || Astro.url.origin).replace(/\/$/, '');
+
+const children = childrenOf(category.slug);
+// 大分类且存在子分类时使用 APP 式切换；子分类与分页页保持普通列表
+const appMode = !closed && !category.parent && children.length > 0 && page.currentPage === 1;
+const allScopePosts = sortPosts([...(scopePosts || posts)]);
+const countOf = (slug: string) =>
+  allScopePosts.filter((post) => resolveCategorySlug(post.data.category) === slug).length;
+const initialList = appMode ? allScopePosts.slice(0, PAGE_SIZE) : posts;
 ---
 
 <Layout
   title={closed ? `${category.name} - 维护中` : category.seoTitle || category.name}
   description={closed ? '该板块正在维护中，暂时无法访问。' : category.seoDescription || category.description}
-  noindex={closed || !category.visible}
+  noindex={closed || !category.visible || legacy}
+  canonical={legacy ? `${base}${canonicalPath}` : undefined}
 >
-  <header class="mb-8">
-    <nav class="flex items-center gap-2 text-sm text-text-muted dark:text-[#666666] mb-4">
-      <a href="/" class="hover:text-primary transition-colors">首页</a>
+  <header class="cat-header">
+    <nav class="cat-crumb">
+      <a href="/">首页</a>
       <span>/</span>
-      <span class="text-text-secondary dark:text-[#A6A6A6]">{category.name}</span>
+      <a href="/categories">全部分类</a>
+      <span>/</span>
+      <span class="cat-crumb-current">{category.name}</span>
     </nav>
-    <h1 class="text-3xl font-bold text-text-primary dark:text-[#F0F0F0] mb-2">
-      {category.icon} {category.name}
-    </h1>
+    <h1 class="cat-title">{category.icon} {category.name}</h1>
     {closed ? (
-      <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">该板块正在维护，暂时无法访问。</p>
+      <p class="cat-desc">该板块正在维护，暂时无法访问。</p>
     ) : (
       <>
-        <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">{category.description}</p>
-        <p class="text-xs text-text-muted dark:text-[#666666] mt-2">共 {page.total} 篇文章</p>
+        {category.description && <p class="cat-desc">{category.description}</p>}
+        <p class="cat-count">共 {page.total} 篇文章{children.length ? ` · ${children.length} 个子分类` : ''}</p>
       </>
     )}
   </header>
 
   {closed ? (
-    <div class="rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] px-6 py-16 text-center">
+    <div class="cat-empty-card">
       <div class="text-5xl mb-4">🚧</div>
       <h2 class="text-xl font-semibold text-text-primary dark:text-[#F0F0F0] mb-2">板块维护中</h2>
       <p class="text-sm text-text-secondary dark:text-[#A6A6A6]">该板块已暂时关闭，请稍后再来看看。</p>
-      <a
-        href="/posts"
-        class="inline-flex items-center gap-2 mt-6 px-5 py-2.5 rounded-lg bg-primary text-white dark:text-[#0B0B0B] text-sm font-medium hover:bg-primary-dark transition-colors"
-      >
-        先去看看其他文章
-      </a>
+      <a href="/posts" class="cat-empty-btn">先去看看其他文章</a>
+    </div>
+  ) : appMode ? (
+    <div class="cat-app" data-cat-app data-cat-base={`/category/${canonicalSlug}`}>
+      <!-- 子分类横向排列，不换行，可左右滑动 -->
+      <div class="cat-chips" data-cat-chips role="tablist" aria-label="子分类">
+        <a
+          href={canonicalPath}
+          class="cat-chip is-active"
+          data-cat-chip=""
+          role="tab"
+          aria-selected="true"
+        >
+          最新<em>{allScopePosts.length}</em>
+        </a>
+        {children.map((child) => (
+          <a
+            href={`${canonicalPath}?sub=${encodeURIComponent(child.slug)}`}
+            class="cat-chip"
+            data-cat-chip={child.slug}
+            role="tab"
+            aria-selected="false"
+          >
+            {child.icon && <span>{child.icon}</span>}
+            {child.name}
+            <em>{countOf(child.slug)}</em>
+          </a>
+        ))}
+      </div>
+
+      <div class="cat-list" data-cat-list>
+        {initialList.map((post) => (
+          <PostCard post={post} showPinned={isPinnedInCategory(post.data)} />
+        ))}
+      </div>
+
+      <p class="cat-empty" data-cat-empty hidden>暂无文章</p>
+
+      <div class="cat-more-wrap" data-cat-more-wrap hidden>
+        <button class="cat-more" type="button" data-cat-more>加载更多</button>
+      </div>
+
+      <!-- 文章池：只用于无刷新切换，不参与页面展示 -->
+      <div class="cat-pool" data-cat-pool aria-hidden="true">
+        {allScopePosts.map((post) => (
+          <div
+            data-pool-card
+            data-card-cat={resolveCategorySlug(post.data.category)}
+            data-card-date={post.data.date.toISOString()}
+          >
+            <PostCard post={post} showPinned={isPinnedInCategory(post.data)} />
+          </div>
+        ))}
+      </div>
     </div>
   ) : page.total === 0 ? (
-    <div class="text-center py-20 text-text-muted dark:text-[#666666]">
+    <div class="cat-empty-card">
       <div class="text-5xl mb-3">📂</div>
-      <p>这个分类下还没有文章</p>
+      <p>暂无文章</p>
     </div>
   ) : (
     <>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="cat-list">
         {posts.map((post) => (
           <PostCard post={post} showPinned={isPinnedInCategory(post.data)} />
         ))}
@@ -81,8 +178,314 @@ const closed = isCategoryClosed(category.slug);
       <Pagination
         currentPage={page.currentPage}
         lastPage={page.lastPage}
-        basePath={`/category/${category.slug}`}
+        basePath={`/category/${routeSlug}`}
       />
     </>
   )}
+
+  {category.parent && !closed && (
+    <p class="cat-parent-link">
+      <a href={`/category/${resolveCategorySlug(category.parent)}`}>← 返回所属大分类</a>
+    </p>
+  )}
 </Layout>
+
+<script is:inline>
+  (function () {
+    var app = document.querySelector('[data-cat-app]');
+    if (!app) return;
+
+    var base = app.getAttribute('data-cat-base') || location.pathname;
+    var chips = Array.prototype.slice.call(app.querySelectorAll('[data-cat-chip]'));
+    var listEl = app.querySelector('[data-cat-list]');
+    var emptyEl = app.querySelector('[data-cat-empty]');
+    var moreWrap = app.querySelector('[data-cat-more-wrap]');
+    var moreBtn = app.querySelector('[data-cat-more]');
+    var pool = app.querySelector('[data-cat-pool]');
+    if (!listEl || !emptyEl || !pool) return;
+
+    var PAGE = 6;
+    var cards = Array.prototype.slice.call(pool.querySelectorAll('[data-pool-card]'));
+    var current = '';
+    var shown = PAGE;
+
+    function normalizeSub(value) {
+      return String(value || '').trim();
+    }
+
+    function cardCategory(card) {
+      return card.getAttribute('data-card-cat') || '';
+    }
+
+    function filtered() {
+      if (!current) return cards;
+      return cards.filter(function (card) {
+        return cardCategory(card) === current;
+      });
+    }
+
+    function render(scroll) {
+      var items = filtered();
+      listEl.innerHTML = '';
+      items.slice(0, shown).forEach(function (card) {
+        listEl.appendChild(card.cloneNode(true));
+      });
+      emptyEl.hidden = items.length > 0;
+      if (moreWrap) moreWrap.hidden = items.length <= shown;
+      chips.forEach(function (chip) {
+        var active = normalizeSub(chip.getAttribute('data-cat-chip')) === current;
+        chip.classList.toggle('is-active', active);
+        chip.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (scroll) {
+        var top = listEl.getBoundingClientRect().top + window.scrollY - 84;
+        window.scrollTo({ top: Math.max(top, 0), behavior: 'smooth' });
+      }
+    }
+
+    function select(sub, push) {
+      var next = normalizeSub(sub);
+      if (push && next === current) return;
+      current = next;
+      shown = PAGE;
+      var url = base + (current ? '?sub=' + encodeURIComponent(current) : '');
+      var herePath = '';
+      try {
+        herePath = decodeURIComponent(location.pathname).replace(/\/+$/, '') || '/';
+      } catch (error) {
+        herePath = location.pathname.replace(/\/+$/, '') || '/';
+      }
+      var basePath = base.replace(/\/+$/, '');
+      if (push && herePath !== basePath) {
+        // 从子分类独立页面或旧地址进入大分类切换时，用整页跳转保证 URL 正确
+        location.href = url;
+        return;
+      }
+      if (push && location.href !== new URL(url, location.origin).href) {
+        history.pushState({ catSub: current }, '', url);
+      }
+      render(false);
+    }
+
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function (event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        select(chip.getAttribute('data-cat-chip'), true);
+      });
+    });
+
+    if (moreBtn) {
+      moreBtn.addEventListener('click', function () {
+        shown += PAGE;
+        render(false);
+      });
+    }
+
+    window.addEventListener('popstate', function () {
+      var sub = '';
+      try {
+        sub = new URLSearchParams(location.search).get('sub') || '';
+      } catch (error) {
+        sub = '';
+      }
+      current = normalizeSub(sub);
+      shown = PAGE;
+      render(false);
+    });
+
+    var initial = '';
+    try {
+      initial = new URLSearchParams(location.search).get('sub') || '';
+    } catch (error) {
+      initial = '';
+    }
+    if (initial && chips.some(function (chip) { return chip.getAttribute('data-cat-chip') === initial; })) {
+      select(initial, false);
+    } else {
+      render(false);
+    }
+  })();
+</script>
+
+<style>
+  .cat-header {
+    margin-bottom: 18px;
+  }
+
+  .cat-crumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+  }
+
+  .cat-crumb a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .cat-crumb a:hover {
+    color: var(--mono-text);
+  }
+
+  .cat-crumb-current {
+    color: var(--mono-text-secondary);
+  }
+
+  .cat-title {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--mono-text);
+    margin-bottom: 8px;
+  }
+
+  .cat-desc {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--mono-text-secondary);
+  }
+
+  .cat-count {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--mono-text-muted);
+  }
+
+  .cat-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 2px 10px;
+    margin: 6px -4px 8px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cat-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cat-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 14px;
+    border: 1px solid var(--mono-border);
+    border-radius: 999px;
+    background: transparent;
+    font-size: 13px;
+    color: var(--mono-text-secondary);
+    text-decoration: none;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  }
+
+  .cat-chip em {
+    font-style: normal;
+    font-size: 10.5px;
+    color: var(--mono-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cat-chip:hover {
+    border-color: var(--mono-border-strong);
+    color: var(--mono-text);
+  }
+
+  .cat-chip.is-active {
+    background: var(--mono-ink);
+    border-color: var(--mono-ink);
+    color: #ffffff;
+  }
+
+  .cat-chip.is-active em {
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  :global(.dark) .cat-chip.is-active em {
+    color: rgba(11, 11, 11, 0.6);
+  }
+
+  .cat-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  @media (min-width: 768px) {
+    .cat-title {
+      font-size: 32px;
+    }
+
+    .cat-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+  }
+
+  .cat-empty {
+    padding: 48px 12px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--mono-text-muted);
+  }
+
+  .cat-more-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 20px 0 4px;
+  }
+
+  .cat-more {
+    padding: 9px 22px;
+    border: 1px solid var(--mono-border);
+    border-radius: 999px;
+    background: transparent;
+    font-size: 13px;
+    color: var(--mono-text-secondary);
+    cursor: pointer;
+  }
+
+  .cat-more:hover {
+    border-color: var(--mono-border-strong);
+    color: var(--mono-text);
+  }
+
+  .cat-pool {
+    display: none;
+  }
+
+  .cat-empty-card {
+    padding: 70px 16px;
+    text-align: center;
+    color: var(--mono-text-muted);
+    border: 1px dashed var(--mono-border);
+    border-radius: 18px;
+  }
+
+  .cat-empty-btn {
+    display: inline-flex;
+    margin-top: 20px;
+    padding: 9px 20px;
+    border-radius: 999px;
+    background: var(--mono-ink);
+    color: #ffffff;
+    font-size: 13px;
+    text-decoration: none;
+  }
+
+  .cat-parent-link {
+    margin-top: 28px;
+    font-size: 13px;
+  }
+
+  .cat-parent-link a {
+    color: var(--mono-text-secondary);
+    text-decoration: none;
+  }
+</style>

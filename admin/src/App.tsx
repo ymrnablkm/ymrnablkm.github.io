@@ -9,6 +9,8 @@ import { Dashboard } from './pages/Dashboard';
 import { PostsPage } from './pages/Posts';
 import { PostEdit } from './pages/PostEdit';
 import { CategoriesPage } from './pages/Categories';
+import { AnnouncementsPage } from './pages/Announcements';
+import { ProfilePage } from './pages/Profile';
 import { TagsPage } from './pages/Tags';
 import { NavPage } from './pages/NavPage';
 import { HomePage } from './pages/HomePage';
@@ -124,6 +126,8 @@ export default function App() {
   else if (route === '/posts/new') page = <PostEdit key="new" slug="new" />;
   else if (route.startsWith('/posts/')) page = <PostEdit key={route} slug={decodeURIComponent(route.slice(7))} />;
   else if (route === '/categories') page = <CategoriesPage />;
+  else if (route === '/announcements') page = <AnnouncementsPage />;
+  else if (route === '/profile') page = <ProfilePage />;
   else if (route === '/tags') page = <TagsPage />;
   else if (route === '/nav') page = <NavPage />;
   else if (route === '/home') page = <HomePage />;

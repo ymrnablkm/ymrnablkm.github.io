@@ -220,10 +220,13 @@ export function serializePage(page) {
 export function normalizeCategory(item = {}, index = 0) {
   const name = String(item.name || '').trim();
   const slug = normalizeSlug(item.slug || item.id || name, `category-${index + 1}`);
+  // 大分类/子分类：parent 为空表示大分类，否则保存父级分类的 id
+  const rawParent = String(item.parent || '').trim();
   return {
     id: String(item.id || slug).trim(),
     name: name || '未命名分类',
     slug,
+    parent: rawParent && rawParent !== 'null' ? rawParent : null,
     icon: String(item.icon || '').trim(),
     description: String(item.description || '').trim(),
     cover: String(item.cover || '').trim(),

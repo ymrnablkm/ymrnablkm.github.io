@@ -1,0 +1,202 @@
+---
+import { announcements } from '../lib/site';
+
+// 公告未读提示：只使用浏览器本地已读记录，不向服务器同步
+const announcementIds = announcements.map((item) => item.id).join(',');
+---
+
+<nav
+  id="bottomNav"
+  class="bottom-nav"
+  aria-label="主导航"
+  data-announcement-ids={announcementIds}
+>
+  <a href="/" class="bottom-nav-item" data-nav-target="home">
+    <span class="bottom-nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 10.6 12 4l8 6.6" />
+        <path d="M6.2 9.8V20h11.6V9.8" />
+      </svg>
+    </span>
+    <span class="bottom-nav-label">首页</span>
+  </a>
+
+  <a href="/categories" class="bottom-nav-item" data-nav-target="categories">
+    <span class="bottom-nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="7" height="7" rx="2" />
+        <rect x="13" y="4" width="7" height="7" rx="2" />
+        <rect x="4" y="13" width="7" height="7" rx="2" />
+        <rect x="13" y="13" width="7" height="7" rx="2" />
+      </svg>
+    </span>
+    <span class="bottom-nav-label">分类</span>
+  </a>
+
+  <a href="/me" class="bottom-nav-item" data-nav-target="me">
+    <span class="bottom-nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="8.4" r="3.6" />
+        <path d="M4.8 20c.6-3.5 3.5-5.6 7.2-5.6s6.6 2.1 7.2 5.6" />
+      </svg>
+      <span class="bottom-nav-dot" data-ann-dot hidden aria-hidden="true"></span>
+    </span>
+    <span class="bottom-nav-label">我的</span>
+  </a>
+</nav>
+
+<div class="bottom-nav-spacer" aria-hidden="true"></div>
+
+<script is:inline>
+  (function () {
+    var nav = document.getElementById('bottomNav');
+    if (!nav) return;
+
+    function normalize(value) {
+      var path = String(value || '/').replace(/\/index\.html$/, '/');
+      if (path.length > 1) path = path.replace(/\/+$/, '');
+      return path || '/';
+    }
+
+    var current = normalize(location.pathname);
+    var target = 'home';
+    if (current === '/me' || current.indexOf('/me/') === 0) target = 'me';
+    else if (current === '/categories' || current.indexOf('/category/') === 0) target = 'categories';
+
+    nav.querySelectorAll('[data-nav-target]').forEach(function (link) {
+      var active = link.getAttribute('data-nav-target') === target;
+      link.classList.toggle('is-active', active);
+      if (active) link.setAttribute('aria-current', 'page');
+    });
+
+    // 未读公告提示：只比较本地已读记录，不读取服务器数据
+    var ids = (nav.getAttribute('data-announcement-ids') || '').split(',').filter(Boolean);
+    var dot = nav.querySelector('[data-ann-dot]');
+    if (!ids.length || !dot) return;
+    var read = [];
+    try {
+      var parsed = JSON.parse(localStorage.getItem('ay_ann_read_v1') || '[]');
+      read = Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch (error) {
+      read = [];
+    }
+    var unread = ids.filter(function (id) {
+      return read.indexOf(id) === -1;
+    });
+    dot.hidden = unread.length === 0;
+  })();
+</script>
+
+<style>
+  .bottom-nav {
+    position: fixed;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    z-index: 45;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 7px;
+    border-radius: 999px;
+    border: 1px solid var(--mono-border);
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 10px 30px rgba(17, 17, 17, 0.12);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .bottom-nav-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 72px;
+    padding: 7px 10px 5px;
+    border-radius: 999px;
+    color: var(--mono-text-secondary);
+    text-decoration: none;
+    transition: background-color 0.22s ease, color 0.22s ease, transform 0.22s ease;
+  }
+
+  .bottom-nav-item:active {
+    transform: scale(0.96);
+  }
+
+  .bottom-nav-icon {
+    position: relative;
+    display: flex;
+    width: 21px;
+    height: 21px;
+  }
+
+  .bottom-nav-icon svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .bottom-nav-label {
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+  }
+
+  .bottom-nav-item.is-active {
+    background: var(--mono-ink);
+    color: #ffffff;
+  }
+
+  .bottom-nav-dot {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #f53f3f;
+    box-shadow: 0 0 0 2px #ffffff;
+  }
+
+  :global(.dark) .bottom-nav {
+    background: rgba(20, 20, 20, 0.92);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  }
+
+  :global(.dark) .bottom-nav-item {
+    color: var(--mono-text-secondary);
+  }
+
+  :global(.dark) .bottom-nav-item.is-active {
+    background: #f2f2f2;
+    color: #0b0b0b;
+  }
+
+  :global(.dark) .bottom-nav-dot {
+    box-shadow: 0 0 0 2px #141414;
+  }
+
+  @media (min-width: 768px) {
+    .bottom-nav {
+      bottom: 22px;
+      gap: 6px;
+      padding: 8px;
+    }
+
+    .bottom-nav-item {
+      width: 86px;
+      padding: 8px 14px 6px;
+    }
+  }
+
+  .bottom-nav-spacer {
+    height: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (min-width: 768px) {
+    .bottom-nav-spacer {
+      height: 96px;
+    }
+  }
+</style>

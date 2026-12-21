@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-21",
+  "note": "旧分类 slug → 新分类 slug 的兼容映射。文章 URL 与文章 frontmatter 中的 category 不做改写，前台按此表把旧 slug 解析到新分类。",
+  "map": {
+    "老司机": "公告"
+  },
+  "unmatched": []
+}

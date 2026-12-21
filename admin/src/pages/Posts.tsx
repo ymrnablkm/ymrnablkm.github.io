@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { api, formatDate } from '../api';
 import { useData } from '../context';
 import type { Post } from '../types';
-import { navigate, useConfirm, useToast } from '../components/ui';
+import { navigate, useConfirm, useToast, Modal, Field } from '../components/ui';
 
 // 列表页只做快速开关：任一置顶开启即视为置顶
 const isPinned = (post: Post) => Boolean(post.pinnedHome || post.pinnedCategory || post.pinned);
@@ -25,16 +25,30 @@ export function PostsPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const [keyword, setKeyword] = useState('');
-  const [category, setCategory] = useState('');
+  const [topCategory, setTopCategory] = useState('');
+  const [subCategory, setSubCategory] = useState('');
   const [status, setStatus] = useState('');
   const [resourceStatus, setResourceStatus] = useState('');
   const [sort, setSort] = useState('new');
   const [dateFrom, setDateFrom] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
+  const [quickEdit, setQuickEdit] = useState<Post | null>(null);
   const [batchCategory, setBatchCategory] = useState('');
   const [batchTag, setBatchTag] = useState('');
   const [batchTagMode, setBatchTagMode] = useState<'add' | 'remove'>('add');
   const [busy, setBusy] = useState(false);
+
+  const topCategories = useMemo(
+    () => data.categories.filter((item) => !item.parent).sort((a, b) => (a.order || 0) - (b.order || 0)),
+    [data.categories]
+  );
+  const subCategories = useMemo(
+    () =>
+      topCategory
+        ? data.categories.filter((item) => item.parent === topCategory).sort((a, b) => (a.order || 0) - (b.order || 0))
+        : [],
+    [data.categories, topCategory]
+  );
 
   const filtered = useMemo(() => {
     let list = [...data.posts];
@@ -47,7 +61,19 @@ export function PostsPage() {
           post.tags.join(' ').toLowerCase().includes(key)
       );
     }
-    if (category) list = list.filter((post) => post.category === category);
+    if (subCategory) {
+      list = list.filter((post) => post.category === subCategory);
+    } else if (topCategory) {
+      const scope = new Set([topCategory]);
+      data.categories.forEach((item) => {
+        if (item.parent === topCategory) {
+          scope.add(item.id);
+          scope.add(item.slug);
+        }
+        if (item.id === topCategory) scope.add(item.slug);
+      });
+      list = list.filter((post) => scope.has(post.category));
+    }
     if (status === 'draft') list = list.filter((post) => post.draft);
     if (status === 'published') list = list.filter((post) => !post.draft);
     if (status === 'pinned') list = list.filter(isPinned);
@@ -57,9 +83,13 @@ export function PostsPage() {
     if (dateFrom) list = list.filter((post) => post.date.slice(0, 10) >= dateFrom);
     if (sort === 'old') list.sort((a, b) => a.date.localeCompare(b.date));
     else if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
+    else if (sort === 'views')
+      list.sort((a, b) => (data.viewCounts?.[b.slug] || 0) - (data.viewCounts?.[a.slug] || 0));
+    else if (sort === 'downloads')
+      list.sort((a, b) => (data.downloadCounts?.[b.slug] || 0) - (data.downloadCounts?.[a.slug] || 0));
     else list.sort((a, b) => b.date.localeCompare(a.date));
     return list;
-  }, [data.posts, keyword, category, status, resourceStatus, sort, dateFrom]);
+  }, [data.posts, data.categories, data.viewCounts, data.downloadCounts, keyword, topCategory, subCategory, status, resourceStatus, sort, dateFrom]);
 
   const allSelected = filtered.length > 0 && filtered.every((post) => selected.includes(post.slug));
 
@@ -91,12 +121,30 @@ export function PostsPage() {
   const toggleDraft = (post: Post) =>
     run(() => updatePost(post, { draft: !post.draft }), post.draft ? '已发布文章' : '已撤回为草稿');
 
-  // 列表页快速置顶：两个置顶选项一起切换，细粒度设置请到编辑页
-  const togglePin = (post: Post) =>
+  // 首页置顶与分类置顶完全独立，列表页分别切换
+  const togglePinField = (post: Post, field: 'pinnedHome' | 'pinnedCategory') =>
     run(
-      () => updatePost(post, isPinned(post) ? { pinnedHome: false, pinnedCategory: false } : { pinnedHome: true, pinnedCategory: true }),
-      isPinned(post) ? '已取消置顶' : '已置顶'
+      () => updatePost(post, { [field]: !post[field] } as Partial<Post>),
+      post[field] ? (field === 'pinnedHome' ? '已取消首页置顶' : '已取消分类置顶') : field === 'pinnedHome' ? '已设为首页置顶' : '已设为分类置顶'
     );
+
+  const openQuickEdit = (post: Post) => setQuickEdit({ ...post });
+
+  const saveQuickEdit = async () => {
+    if (!quickEdit) return;
+    await run(
+      () =>
+        updatePost(quickEdit, {
+          title: quickEdit.title.trim(),
+          description: quickEdit.description,
+          category: quickEdit.category,
+          pinnedHome: quickEdit.pinnedHome,
+          pinnedCategory: quickEdit.pinnedCategory,
+        }),
+      '文章已更新'
+    );
+    setQuickEdit(null);
+  };
 
   const duplicate = (post: Post) =>
     run(async () => {
@@ -200,9 +248,29 @@ export function PostsPage() {
               onChange={(event) => setKeyword(event.target.value)}
             />
             <div className="row">
-              <select className="select" value={category} onChange={(event) => setCategory(event.target.value)}>
-                <option value="">全部分类</option>
-                {data.categories.map((item) => (
+              <select
+                className="select"
+                value={topCategory}
+                onChange={(event) => {
+                  setTopCategory(event.target.value);
+                  setSubCategory('');
+                }}
+              >
+                <option value="">全部大分类</option>
+                {topCategories.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="select"
+                value={subCategory}
+                onChange={(event) => setSubCategory(event.target.value)}
+                disabled={!topCategory || subCategories.length === 0}
+              >
+                <option value="">全部子分类</option>
+                {subCategories.map((item) => (
                   <option key={item.id} value={item.slug}>
                     {item.name}
                   </option>
@@ -234,6 +302,8 @@ export function PostsPage() {
                 <option value="new">最新优先</option>
                 <option value="old">最早优先</option>
                 <option value="title">按标题</option>
+                <option value="views">按浏览量</option>
+                <option value="downloads">按下载量</option>
               </select>
               <input
                 className="input"
@@ -329,7 +399,8 @@ export function PostsPage() {
                     {RESOURCE_STATUS[post.status || 'normal'].label}
                   </span>
                 )}
-                {isPinned(post) && <span className="badge orange">置顶</span>}
+                {post.pinnedHome && <span className="badge orange">首页置顶</span>}
+                {post.pinnedCategory && <span className="badge orange">分类置顶</span>}
                 {post.featured && <span className="badge">推荐</span>}
                 <span className="muted">
                   {data.categories.find((item) => item.slug === post.category)?.name || '未分类'}
@@ -344,8 +415,22 @@ export function PostsPage() {
                 <button className="btn btn-sm" disabled={busy} onClick={() => toggleDraft(post)}>
                   {post.draft ? '发布' : '撤回'}
                 </button>
-                <button className="btn btn-sm" disabled={busy} onClick={() => togglePin(post)}>
-                  {isPinned(post) ? '取消置顶' : '置顶'}
+                <button className="btn btn-sm" disabled={busy} onClick={() => openQuickEdit(post)}>
+                  快速编辑
+                </button>
+                <button
+                  className={`btn btn-sm ${post.pinnedHome ? 'btn-primary' : ''}`}
+                  disabled={busy}
+                  onClick={() => togglePinField(post, 'pinnedHome')}
+                >
+                  首页顶
+                </button>
+                <button
+                  className={`btn btn-sm ${post.pinnedCategory ? 'btn-primary' : ''}`}
+                  disabled={busy}
+                  onClick={() => togglePinField(post, 'pinnedCategory')}
+                >
+                  分类顶
                 </button>
                 <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => remove(post)}>
                   删除
@@ -416,7 +501,8 @@ export function PostsPage() {
                           {RESOURCE_STATUS[post.status || 'normal'].label}
                         </span>
                       )}
-                      {isPinned(post) && <span className="badge orange">置顶</span>}
+                      {post.pinnedHome && <span className="badge orange">首页置顶</span>}
+                      {post.pinnedCategory && <span className="badge orange">分类置顶</span>}
                       {post.featured && <span className="badge">推荐</span>}
                     </div>
                   </td>
@@ -428,8 +514,22 @@ export function PostsPage() {
                       <button className="btn btn-sm" disabled={busy} onClick={() => toggleDraft(post)}>
                         {post.draft ? '发布' : '撤回'}
                       </button>
-                      <button className="btn btn-sm" disabled={busy} onClick={() => togglePin(post)}>
-                        {isPinned(post) ? '取消置顶' : '置顶'}
+                      <button className="btn btn-sm" disabled={busy} onClick={() => openQuickEdit(post)}>
+                        快速编辑
+                      </button>
+                      <button
+                        className={`btn btn-sm ${post.pinnedHome ? 'btn-primary' : ''}`}
+                        disabled={busy}
+                        onClick={() => togglePinField(post, 'pinnedHome')}
+                      >
+                        首页顶
+                      </button>
+                      <button
+                        className={`btn btn-sm ${post.pinnedCategory ? 'btn-primary' : ''}`}
+                        disabled={busy}
+                        onClick={() => togglePinField(post, 'pinnedCategory')}
+                      >
+                        分类顶
                       </button>
                       <button className="btn btn-sm" disabled={busy} onClick={() => duplicate(post)}>
                         复制
@@ -451,6 +551,82 @@ export function PostsPage() {
           )}
         </div>
       </div>
+
+      {quickEdit && (
+        <Modal
+          title="快速编辑"
+          onClose={() => setQuickEdit(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setQuickEdit(null)}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={saveQuickEdit} disabled={busy}>
+                {busy ? '保存中…' : '保存'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <Field label="标题">
+              <input
+                className="input"
+                value={quickEdit.title}
+                onChange={(event) => setQuickEdit({ ...quickEdit, title: event.target.value })}
+              />
+            </Field>
+            <Field label="简介">
+              <textarea
+                className="textarea"
+                value={quickEdit.description}
+                onChange={(event) => setQuickEdit({ ...quickEdit, description: event.target.value })}
+              />
+            </Field>
+            <Field label="分类">
+              <select
+                className="select"
+                value={quickEdit.category}
+                onChange={(event) => setQuickEdit({ ...quickEdit, category: event.target.value })}
+              >
+                <option value="">未分类</option>
+                {topCategories.map((top) => (
+                  <optgroup key={top.id} label={top.name}>
+                    <option value={top.slug}>{top.name}（大分类）</option>
+                    {data.categories
+                      .filter((item) => item.parent === top.id)
+                      .map((child) => (
+                        <option key={child.id} value={child.slug}>
+                          {child.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <div className="row" style={{ gap: 18 }}>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={quickEdit.pinnedHome}
+                  onChange={(event) => setQuickEdit({ ...quickEdit, pinnedHome: event.target.checked })}
+                />
+                首页置顶
+              </label>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={quickEdit.pinnedCategory}
+                  onChange={(event) => setQuickEdit({ ...quickEdit, pinnedCategory: event.target.checked })}
+                />
+                分类置顶
+              </label>
+            </div>
+            <p className="muted" style={{ margin: 0 }}>
+              首页置顶只影响首页最新发布区域，分类置顶只影响该文章所属分类列表，两者互不影响。
+            </p>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

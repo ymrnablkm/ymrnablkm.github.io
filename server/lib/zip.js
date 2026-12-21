@@ -17,6 +17,11 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+// 供备份完整性校验使用
+export function crc32Of(bytes) {
+  return crc32(bytes);
+}
+
 function dosDateTime(date) {
   const d = date || new Date();
   const time = ((d.getHours() & 0x1f) << 11) | ((d.getMinutes() & 0x3f) << 5) | ((Math.floor(d.getSeconds() / 2)) & 0x1f);

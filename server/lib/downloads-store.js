@@ -11,7 +11,7 @@
 
 const SEEN_TTL = 365 * 24 * 60 * 60;
 
-const D1_SCHEMA = [
+export const D1_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS download_counts (
      slug TEXT PRIMARY KEY,
      download_count INTEGER NOT NULL DEFAULT 0,
@@ -47,6 +47,11 @@ function createMemoryStore() {
 
     async getAllCounts() {
       return Array.from(counts.entries()).map(([slug, count]) => ({ slug, count }));
+    },
+
+    // 本地内存不保存按日时间戳，如实返回不支持
+    async getDailyCounts() {
+      return null;
     },
   };
 }
@@ -109,6 +114,27 @@ function createD1Store(db) {
       const rows = (result && result.results) || [];
       return rows.map((row) => ({ slug: row.slug, count: Number(row.download_count) || 0 }));
     },
+
+    // 按日下载趋势：直接来自 download_hits 的真实点击记录
+    async getDailyCounts(days = 30) {
+      await ensureSchema();
+      const span = Math.min(Math.max(Number(days) || 30, 7), 90);
+      const since = new Date(Date.now() - span * 24 * 60 * 60 * 1000).toISOString();
+      const result = await db
+        .prepare(
+          `SELECT substr(created_at, 1, 10) AS date, COUNT(*) AS count
+           FROM download_hits
+           WHERE created_at >= ?
+           GROUP BY date
+           ORDER BY date`
+        )
+        .bind(since)
+        .all();
+      return ((result && result.results) || []).map((row) => ({
+        date: row.date,
+        count: Number(row.count) || 0,
+      }));
+    },
   };
 }
 
@@ -170,6 +196,11 @@ function createKvStore(kv) {
         cursor = page.list_complete ? undefined : page.cursor;
       } while (cursor);
       return items;
+    },
+
+    // KV 键没有时间戳，无法生成真实按日趋势
+    async getDailyCounts() {
+      return null;
     },
   };
 }

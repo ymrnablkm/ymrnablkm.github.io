@@ -32,6 +32,7 @@ export function HomePage() {
   const toast = useToast();
   const [home, setHome] = useState<HomeConfig>(() => ({
     ...data.home,
+    hot: data.home.hot || { mode: 'auto', items: [], pinFirst: '' },
     categories: data.home.categories || [],
     footer: data.home.footer || '',
   }));
@@ -80,39 +81,131 @@ export function HomePage() {
     update('featured', next);
   };
 
+  const hot = home.hot || { mode: 'auto', items: [], pinFirst: '' };
+  const updateHot = (changes: Partial<typeof hot>) => update('hot', { ...hot, ...changes });
+  const hotCandidates = data.posts.filter((post) => !post.draft && !home.featured.includes(post.slug));
+  const moveHot = (slug: string, direction: -1 | 1) => {
+    const index = hot.items.indexOf(slug);
+    const target = index + direction;
+    if (index === -1 || target < 0 || target >= hot.items.length) return;
+    const next = [...hot.items];
+    [next[index], next[target]] = [next[target], next[index]];
+    updateHot({ items: next });
+  };
+
   return (
     <div className="stack">
       <div className="card">
         <div className="card-head">
-          <h2>首页公告</h2>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={home.announcement.visible}
-              onChange={(event) =>
-                update('announcement', { ...home.announcement, visible: event.target.checked })
-              }
-            />
-            在首页顶部显示
-          </label>
+          <h2>热门资源</h2>
+          <a className="link-btn" href="/" target="_blank" rel="noreferrer">
+            前台预览 ↗
+          </a>
         </div>
         <div className="card-body stack">
-          <Field label="公告内容">
-            <input
-              className="input"
-              value={home.announcement.text}
-              placeholder="例如：本站资源全部免费，持续更新中…"
-              onChange={(event) => update('announcement', { ...home.announcement, text: event.target.value })}
-            />
+          <div className="row" style={{ gap: 18 }}>
+            <label className="checkbox">
+              <input
+                type="radio"
+                name="hotMode"
+                checked={hot.mode === 'auto'}
+                onChange={() => updateHot({ mode: 'auto' })}
+              />
+              自动模式（最近 30 天有效浏览量，最多 3 篇）
+            </label>
+            <label className="checkbox">
+              <input
+                type="radio"
+                name="hotMode"
+                checked={hot.mode === 'manual'}
+                onChange={() => updateHot({ mode: 'manual' })}
+              />
+              手动模式（按下方顺序）
+            </label>
+          </div>
+
+          <Field label="固定热门第一位" hint="可选；自动模式下即使窗口内浏览量为 0 也排在第一位">
+            <select
+              className="select"
+              value={hot.pinFirst}
+              onChange={(event) => updateHot({ pinFirst: event.target.value })}
+            >
+              <option value="">不固定</option>
+              {data.posts
+                .filter((post) => !post.draft)
+                .map((post) => (
+                  <option key={post.slug} value={post.slug}>
+                    {post.title}
+                    {home.featured.includes(post.slug) ? '（已精选，会被排除）' : ''}
+                  </option>
+                ))}
+            </select>
           </Field>
-          <Field label="公告链接（可选）">
-            <input
-              className="input"
-              value={home.announcement.link}
-              placeholder="https://…"
-              onChange={(event) => update('announcement', { ...home.announcement, link: event.target.value })}
-            />
-          </Field>
+
+          {hot.mode === 'manual' && (
+            <>
+              <p className="muted" style={{ margin: 0 }}>
+                手动模式最多展示 3 篇；精选文章会自动从热门候选中排除，不足 3 篇时显示实际数量。
+              </p>
+              <div className="stack" style={{ gap: 6 }}>
+                {hot.items.map((slug, index) => {
+                  const post = data.posts.find((item) => item.slug === slug);
+                  const excluded = home.featured.includes(slug);
+                  return (
+                    <div className="sortable-row" key={slug} style={{ marginBottom: 0 }}>
+                      <span className="muted">{index + 1}</span>
+                      <span style={{ flex: 1 }}>
+                        {post?.title || slug}
+                        {excluded && <span className="badge gray">已精选，前台不显示</span>}
+                      </span>
+                      <button className="btn btn-sm" onClick={() => moveHot(slug, -1)}>
+                        ↑
+                      </button>
+                      <button className="btn btn-sm" onClick={() => moveHot(slug, 1)}>
+                        ↓
+                      </button>
+                      <button
+                        className="btn btn-sm btn-danger"
+                        onClick={() => updateHot({ items: hot.items.filter((item) => item !== slug) })}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  );
+                })}
+                {hot.items.length === 0 && <span className="muted">还没有手动指定热门文章。</span>}
+              </div>
+              <Field label="添加热门文章（最多 3 篇）">
+                <div className="stack" style={{ gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+                  {hotCandidates.map((post) => (
+                    <label className="checkbox" key={post.slug}>
+                      <input
+                        type="checkbox"
+                        checked={hot.items.includes(post.slug)}
+                        disabled={!hot.items.includes(post.slug) && hot.items.length >= 3}
+                        onChange={(event) => {
+                          if (event.target.checked) {
+                            if (hot.items.length < 3) updateHot({ items: [...hot.items, post.slug] });
+                          } else {
+                            updateHot({ items: hot.items.filter((item) => item !== post.slug) });
+                          }
+                        }}
+                      />
+                      {post.title}
+                    </label>
+                  ))}
+                  {hotCandidates.length === 0 && <span className="muted">没有可选文章。</span>}
+                </div>
+              </Field>
+            </>
+          )}
+
+          {hot.mode === 'auto' && (
+            <p className="muted" style={{ margin: 0 }}>
+              自动模式按最近 30 天有效浏览量排序（不同访客去重），不会使用累计浏览量冒充；
+              数据尚未就绪时前台显示「暂无数据」。
+            </p>
+          )}
         </div>
       </div>
 
@@ -250,9 +343,15 @@ export function HomePage() {
 
       <div className="card">
         <div className="card-head">
-          <h2>推荐文章顺序（{home.featured.length}）</h2>
+          <h2>精选推荐（{home.featured.length}）</h2>
+          <a className="link-btn" href="/" target="_blank" rel="noreferrer">
+            前台预览 ↗
+          </a>
         </div>
         <div className="card-body stack">
+          <p className="muted" style={{ margin: 0 }}>
+            精选完全由后台手动选择，不会自动补充；顺序即前台展示顺序，第一篇文章使用大封面。
+          </p>
           {home.featured.length > 0 && (
             <div className="stack" style={{ gap: 6 }}>
               {home.featured.map((slug, index) => {
@@ -280,7 +379,7 @@ export function HomePage() {
           )}
           <Field label="勾选要推荐的文章">
             <div className="stack" style={{ gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-              {data.posts.map((post) => (
+              {data.posts.filter((post) => !post.draft).map((post) => (
                 <label className="checkbox" key={post.slug}>
                   <input
                     type="checkbox"
@@ -291,7 +390,7 @@ export function HomePage() {
                     }}
                   />
                   {post.title}
-                  {post.draft && <span className="badge gray">草稿</span>}
+                  {home.featured.includes(post.slug) && <span className="badge gray">精选</span>}
                 </label>
               ))}
               {data.posts.length === 0 && <span className="muted">还没有文章。</span>}
@@ -313,7 +412,7 @@ export function HomePage() {
           </p>
           <div className="stack" style={{ gap: 6 }}>
             {(home.categories || []).length === 0 && <span className="muted">当前：显示全部分类</span>}
-            {data.categories.map((category) => {
+            {data.categories.filter((category) => !category.parent).map((category) => {
               const checked = (home.categories || []).includes(category.slug);
               return (
                 <label className="checkbox" key={category.id}>
@@ -518,8 +617,9 @@ export function HomePage() {
       <MediaPicker
         open={picker !== null}
         onClose={() => setPicker(null)}
-        onPick={(url) => {
-          if (!picker) return;
+        onPick={(urls) => {
+          const url = urls[0];
+          if (!picker || !url) return;
           if (picker.target === 'hero') update('hero', { ...home.hero, image: url });
           else {
             const index = picker.target.slide;
