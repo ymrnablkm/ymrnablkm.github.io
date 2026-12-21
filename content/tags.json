@@ -21,5 +21,11 @@
     "name": "动漫",
     "slug": "动漫",
     "description": ""
+  },
+  {
+    "id": "漫画",
+    "name": "漫画",
+    "slug": "漫画",
+    "description": ""
   }
 ]
