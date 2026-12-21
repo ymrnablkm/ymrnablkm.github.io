@@ -15,5 +15,11 @@
     "name": "影视",
     "slug": "影视",
     "description": ""
+  },
+  {
+    "id": "动漫",
+    "name": "动漫",
+    "slug": "动漫",
+    "description": ""
   }
 ]
