@@ -63,5 +63,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "影漫说",
+    "name": "影漫说",
+    "slug": "影漫说",
+    "parent": "安卓",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 2,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
