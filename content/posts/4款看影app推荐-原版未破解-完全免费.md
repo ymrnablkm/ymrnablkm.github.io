@@ -2,7 +2,7 @@
 title: '4款看影APP推荐（原版未破解 /完全免费）'
 date: '2026-12-13T02:23:00'
 description: '4款都完全免费！'
-category: '安卓'
+category: '影漫说'
 tags:
   - '影视'
   - '动漫'
