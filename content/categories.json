@@ -76,5 +76,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "福利",
+    "name": "福利",
+    "slug": "福利",
+    "parent": "pc",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 1,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
