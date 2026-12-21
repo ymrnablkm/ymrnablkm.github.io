@@ -102,5 +102,18 @@
     "visible": true,
     "seoTitle": "",
     "seoDescription": ""
+  },
+  {
+    "id": "实用网站",
+    "name": "实用网站",
+    "slug": "实用网站",
+    "parent": "网站",
+    "icon": "📁",
+    "description": "",
+    "cover": "",
+    "order": 1,
+    "visible": true,
+    "seoTitle": "",
+    "seoDescription": ""
   }
 ]
