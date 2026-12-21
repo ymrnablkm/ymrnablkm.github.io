@@ -2,7 +2,7 @@
 title: 'MT管理器解锁版'
 date: '2026-12-04T19:17:00'
 description: '解锁版，所有功能都能用且完全免费无广告！'
-category: '安卓'
+category: '破解软件'
 tags:
   - 'MT'
   - '管理器'
