@@ -2,7 +2,7 @@
 title: '软件推荐［Android］酷我音乐APP 12.2.2.4去广告svip会员高级版'
 date: '2026-11-28T23:27:00'
 description: '酷我音乐解锁vip版！'
-category: '安卓'
+category: '破解软件'
 tags:
   - '音乐'
   - '酷我'
