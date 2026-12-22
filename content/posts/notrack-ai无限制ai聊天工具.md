@@ -2,7 +2,7 @@
 title: 'notrack.ai无限制ai聊天工具'
 date: '2026-12-04T19:35:00'
 description: '完全免费（不限订阅）无任何限制和敏感词限制！'
-category: '安卓'
+category: '实用工具'
 tags:
   - 'ai'
   - 'tools'

@@ -2,7 +2,7 @@
 title: 'GP VPN破解版'
 date: '2026-11-22T23:43:00'
 description: '完全免费无广告！节点一直会更新.'
-category: '安卓'
+category: '加速器'
 tags:
   - 'VPN'
 resources:

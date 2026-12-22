@@ -2,7 +2,7 @@
 title: 'enc和zip结尾的文件解压教程'
 date: '2026-11-23T23:51:00'
 description: '保存后查看画质更高！'
-category: 'pc'
+category: '教程'
 tags:
   - '教程'
 resources:

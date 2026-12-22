@@ -2,7 +2,7 @@
 title: 'Play zip 爱玩单机游戏的PC玩家有福了！含18+游戏'
 date: '2026-11-24T02:13:00'
 description: '上万款单机游戏免费下载网站，完全免费，最重要的是直链下载！含18＋游戏'
-category: '网站'
+category: '游戏网站'
 tags:
   - '网站'
   - 'PC'

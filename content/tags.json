@@ -5,9 +5,27 @@
     "slug": "tools"
   },
   {
-    "id": "18",
-    "name": "18+",
-    "slug": "18",
+    "id": "vpn",
+    "name": "VPN",
+    "slug": "vpn",
+    "description": ""
+  },
+  {
+    "id": "影视",
+    "name": "影视",
+    "slug": "影视",
+    "description": ""
+  },
+  {
+    "id": "动漫",
+    "name": "动漫",
+    "slug": "动漫",
+    "description": ""
+  },
+  {
+    "id": "漫画",
+    "name": "漫画",
+    "slug": "漫画",
     "description": ""
   }
 ]

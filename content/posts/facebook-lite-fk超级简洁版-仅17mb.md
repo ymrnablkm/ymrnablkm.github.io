@@ -2,7 +2,7 @@
 title: 'Facebook Lite Fk超级简洁版，仅17MB'
 date: '2026-12-02T18:44:00'
 description: '去除无用功能和广告！简洁低配更流畅！'
-category: '安卓'
+category: '实用工具'
 tags:
   - 'Fk'
   - '社交'

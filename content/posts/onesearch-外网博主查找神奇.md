@@ -2,7 +2,7 @@
 title: 'OneSearch 外网博主查找神奇'
 date: '2026-11-23T23:23:00'
 description: '只靠一个名字或者是其他关键词就能精准找到你想要找的博主！'
-category: '安卓'
+category: '实用工具'
 tags:
   - '查找神奇'
 resources:
