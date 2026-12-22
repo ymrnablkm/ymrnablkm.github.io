@@ -1191,6 +1191,19 @@ img {
   margin: 1em 0;
 }
 
+.preview-body details.collapse .collapse-body {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.preview-body details.collapse .collapse-body p {
+  margin: 0.45em 0;
+}
+
+.preview-body details.collapse .collapse-body p:empty {
+  display: none;
+}
+
 .preview-body a.download-btn {
   display: inline-flex;
   gap: 6px;

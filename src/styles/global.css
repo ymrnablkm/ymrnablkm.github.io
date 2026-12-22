@@ -404,6 +404,8 @@ body {
   border-radius: 10px;
   padding: 10px 14px;
   margin: 1.2em 0;
+  /* 覆盖 Tailwind .collapse 工具类的 visibility: collapse，避免整块被隐藏 */
+  visibility: visible;
 }
 
 .dark .markdown-body details.collapse {
@@ -413,6 +415,20 @@ body {
 .markdown-body details.collapse summary {
   cursor: pointer;
   font-weight: 500;
+}
+
+.markdown-body details.collapse .collapse-body {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.markdown-body details.collapse .collapse-body p {
+  margin: 0.45em 0;
+}
+
+.markdown-body details.collapse .collapse-body p:empty {
+  display: none;
 }
 
 /* ===== 视频嵌入 ===== */

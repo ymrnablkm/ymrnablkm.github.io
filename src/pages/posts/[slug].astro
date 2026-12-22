@@ -548,6 +548,62 @@ const tocItems = headings.map((h) => {
   </script>
 
   <script is:inline>
+    // 折叠内容中的纯文本网址转为可点击链接，兼容旧文章中未手动加链接的地址
+    (function () {
+      var bodies = document.querySelectorAll('.markdown-body details.collapse .collapse-body');
+      if (!bodies.length || !document.createTreeWalker) return;
+      var splitter = /(https?:\/\/[^\s<>"']+)/g;
+
+      function trimUrl(value) {
+        var suffix = '';
+        var match = value.match(/[.,;:!?，。；：！？、）)]+$/);
+        if (match) {
+          suffix = match[0];
+          value = value.slice(0, -suffix.length);
+        }
+        return [value, suffix];
+      }
+
+      bodies.forEach(function (body) {
+        var textNodes = [];
+        var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+          acceptNode: function (node) {
+            if (!node.nodeValue || !/https?:\/\//.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+            if (node.parentElement && node.parentElement.closest('a')) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        });
+        while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+        textNodes.forEach(function (node) {
+          var parts = (node.nodeValue || '').split(splitter);
+          if (parts.length < 2) return;
+          var fragment = document.createDocumentFragment();
+          parts.forEach(function (part) {
+            if (!/^https?:\/\//.test(part)) {
+              fragment.appendChild(document.createTextNode(part));
+              return;
+            }
+            var parsed = trimUrl(part);
+            if (!parsed[0]) {
+              fragment.appendChild(document.createTextNode(part));
+              return;
+            }
+            var link = document.createElement('a');
+            link.href = parsed[0];
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer nofollow';
+            link.textContent = parsed[0];
+            fragment.appendChild(link);
+            if (parsed[1]) fragment.appendChild(document.createTextNode(parsed[1]));
+          });
+          node.parentNode.replaceChild(fragment, node);
+        });
+      });
+    })();
+  </script>
+
+  <script is:inline>
     // 下载点击统计：不改变按钮外观与跳转方式，统计失败也不影响下载
     (function () {
       var slugEl = document.querySelector('[data-post-slug]');
