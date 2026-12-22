@@ -1715,15 +1715,17 @@ export async function handleApi(request, env, store) {
       // 校验分类层级：最多 8 个大分类，每个大分类最多 8 个子分类，只允许两级
       const checkHierarchy = (category, { previous } = {}) => {
         const parentId = parentIdOf(category);
+        const previousParentId = previous ? parentIdOf(previous) : null;
         if (!parentId) {
           const others = topLevel.filter((item) => !previous || item.id !== previous.id);
           if (others.length >= MAX_TOP_CATEGORIES) {
             return `最多只能有 ${MAX_TOP_CATEGORIES} 个大分类，请先合并或删除后再新增。`;
           }
-          if (previous && childrenOfId(previous.id).length > 0) {
-            return '该分类下还有子分类，不能把它变成子分类。';
-          }
           return '';
+        }
+        // 只有主动把大分类改挂到某个上级时，才检查它是否还有子分类
+        if (previous && !previousParentId && childrenOfId(previous.id).length > 0) {
+          return '该分类下还有子分类，不能把它变成子分类。';
         }
         if (parentId === category.id) return '上级分类不能是自己。';
         const parent = list.find((item) => item.id === parentId || item.slug === parentId);
@@ -1765,7 +1767,10 @@ export async function handleApi(request, env, store) {
           const body = await readJson(request);
           if (!body || !body.category) return fail('缺少分类数据');
           const previous = list[index];
-          const next = normalizeCategory({ ...previous, ...body.category }, index);
+          const patch = { ...body.category };
+          // 未提交 parent 字段时沿用原层级，避免普通信息修改被误判为层级转换
+          if (patch.parent === undefined) patch.parent = previous.parent;
+          const next = normalizeCategory({ ...previous, ...patch }, index);
           next.id = previous.id;
           if (next.parent) {
             const parent = list.find((item) => item.id === next.parent || item.slug === next.parent);
