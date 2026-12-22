@@ -67,6 +67,7 @@ const emptyText = hot.mode === 'manual' ? '暂无热门资源' : '暂无数据';
             data-hot-item
             data-hot-slug={post.id}
             data-hot-index={index}
+            data-card-slug={post.id}
             data-hot-pinned={post.data.hotPinned ? '1' : '0'}
             data-hot-manual={hot.mode === 'manual' ? manualOrder.indexOf(post.id) : ''}
           >
@@ -83,6 +84,8 @@ const emptyText = hot.mode === 'manual' ? '暂无热门资源' : '暂无数据';
                   {category ? `${category.icon} ${category.name}` : '未分类'}
                   <span class="hot-dot">·</span>
                   {new Date(post.data.date).toLocaleDateString('zh-CN')}
+                  <span class="hot-dot">·</span>
+                  <span class="card-view-meta hidden">阅读 <span class="card-view-num"></span></span>
                 </span>
               </span>
               <span class="hot-arrow" aria-hidden="true">→</span>

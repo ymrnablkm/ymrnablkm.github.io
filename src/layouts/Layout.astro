@@ -179,58 +179,108 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
       });
     </script>
 
-    <!-- 文章卡片浏览量批量加载：localStorage 即时显示 + 后台异步批量拉取 -->
+    <!-- 文章卡片浏览量批量加载：localStorage 即时显示 + 一次批量请求刷新 -->
     <script is:inline>
     (function () {
-      var cards = document.querySelectorAll('[data-card-slug]');
-      if (!cards.length) return;
-
       var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
       var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
       var apiBase = isGitHubPages ? CF_DOMAIN : '';
       var credOpts = isGitHubPages ? { credentials: 'include' } : {};
-
-      // 0) 先从 localStorage 批量读取所有卡片，立即显示（零延迟）
-      var slugs = [];
-      cards.forEach(function (el) {
-        var slug = el.getAttribute('data-card-slug');
-        if (slug && slugs.indexOf(slug) === -1) slugs.push(slug);
-        try {
-          var cached = parseInt(localStorage.getItem('ay_views_' + slug) || '0', 10);
-          if (cached > 0) {
-            var num = el.querySelector('.card-view-num');
-            if (num) num.textContent = formatViews(cached);
-            el.classList.remove('hidden');
-          }
-        } catch (e) {}
-      });
-
-      if (!slugs.length) return;
-
-      // 1) 批量 GET 拉取最新值（已显示 localStorage 的会被覆盖为真实值）
-      Promise.all(slugs.map(function (slug) {
-        return fetch(apiBase + '/api/views/' + encodeURIComponent(slug), credOpts)
-          .then(function (r) { return r.json(); })
-          .then(function (d) { return { slug: slug, views: d && typeof d.views === 'number' ? d.views : null }; })
-          .catch(function () { return { slug: slug, views: null }; });
-      })).then(function (results) {
-        results.forEach(function (r) {
-          if (r.views === null) return;
-          var els = document.querySelectorAll('[data-card-slug="' + r.slug + '"]');
-          els.forEach(function (el) {
-            var num = el.querySelector('.card-view-num');
-            if (num) num.textContent = formatViews(r.views);
-            el.classList.remove('hidden');
-          });
-          try { localStorage.setItem('ay_views_' + r.slug, String(r.views)); } catch (e) {}
-        });
-      });
+      var loaded = Object.create(null);
 
       function formatViews(n) {
         if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w';
         if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
         return String(n);
       }
+
+      function parseCount(value) {
+        if (value === null || value === undefined || value === '') return null;
+        var n = Number(value);
+        return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+      }
+
+      function readCached(slug) {
+        try {
+          var raw = localStorage.getItem('ay_views_' + slug);
+          if (raw === null) return null;
+          return parseCount(raw);
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function writeCached(slug, views) {
+        try {
+          var cached = readCached(slug);
+          if (cached !== null && views < cached) return;
+          localStorage.setItem('ay_views_' + slug, String(views));
+        } catch (error) {}
+      }
+
+      function setMeta(el, views) {
+        var num = el.querySelector('.card-view-num');
+        if (!num) return;
+        var previous = parseCount(num.getAttribute('data-views'));
+        if (previous !== null && views < previous) return;
+        num.setAttribute('data-views', String(views));
+        num.textContent = formatViews(views);
+        var meta = el.classList.contains('card-view-meta')
+          ? el
+          : el.querySelector('.card-view-meta');
+        if (meta) meta.classList.remove('hidden');
+      }
+
+      function applyViews(slug, views) {
+        if (!slug) return;
+        var cards = document.querySelectorAll('[data-card-slug]');
+        cards.forEach(function (el) {
+          if (el.getAttribute('data-card-slug') === slug) setMeta(el, views);
+        });
+        writeCached(slug, views);
+      }
+
+      function hydrate(root) {
+        var scope = root && root.querySelectorAll ? root : document;
+        var cards = scope.querySelectorAll('[data-card-slug]');
+        var slugs = [];
+
+        cards.forEach(function (el) {
+          var slug = el.getAttribute('data-card-slug');
+          if (!slug) return;
+          var cached = readCached(slug);
+          if (cached !== null) setMeta(el, cached);
+          if (!loaded[slug] && slugs.indexOf(slug) === -1) slugs.push(slug);
+        });
+
+        if (!slugs.length) return;
+        var query = slugs
+          .map(function (slug) { return 'slug=' + encodeURIComponent(slug); })
+          .join('&');
+
+        fetch(apiBase + '/api/views/batch?' + query, credOpts)
+          .then(function (response) { return response.json(); })
+          .then(function (data) {
+            if (!data || data.ok !== true || !Array.isArray(data.items)) return;
+            data.items.forEach(function (item) {
+              if (!item || typeof item.slug !== 'string') return;
+              var views = parseCount(item.views);
+              if (views === null) return;
+              loaded[item.slug] = true;
+              applyViews(item.slug, views);
+            });
+          })
+          .catch(function () {
+            // 接口失败时保留 localStorage 缓存；完全未知则保持隐藏，绝不显示 0
+          });
+      }
+
+      window.__ayHydrateCardViews = hydrate;
+      window.__ayApplyCardViews = function (slug, views) {
+        var count = parseCount(views);
+        if (count !== null) applyViews(slug, count);
+      };
+      hydrate(document);
     })();
     </script>
 

@@ -41,6 +41,7 @@ const posts = page.data;
 const searchIndex = sortPosts((await getCollection('posts')).filter(isPostListed)).map((post) => ({
   t: post.data.title,
   u: `/posts/${post.id}`,
+  s: post.id,
   d: post.data.description || '',
   m: `${categoryBySlug(post.data.category)?.name || '未分类'} · ${post.data.date.toISOString().slice(0, 10)}`,
   x: toPlainText(post.body || ''),
@@ -120,6 +121,7 @@ const searchIndex = sortPosts((await getCollection('posts')).filter(isPostListed
           return {
             t: item.t,
             u: item.u,
+            s: item.s,
             d: item.d,
             m: item.m,
             title: item.t.toLowerCase(),
@@ -145,6 +147,7 @@ const searchIndex = sortPosts((await getCollection('posts')).filter(isPostListed
         matches.forEach(function (item) {
           var link = document.createElement('a');
           link.href = item.u;
+          link.setAttribute('data-card-slug', item.s || '');
           link.className = 'block rounded-card border border-surface-border dark:border-[#333333] bg-surface-card dark:bg-[#1E1E1E] p-4 hover:border-[#111111] dark:hover:border-[#F2F2F2] transition-colors';
 
           var title = document.createElement('div');
@@ -162,10 +165,16 @@ const searchIndex = sortPosts((await getCollection('posts')).filter(isPostListed
           var meta = document.createElement('div');
           meta.className = 'text-xs text-text-muted dark:text-[#666666] mt-2';
           meta.textContent = item.m;
+          var view = document.createElement('span');
+          view.className = 'card-view-meta hidden';
+          view.innerHTML = ' · 阅读 <span class="card-view-num"></span>';
+          meta.appendChild(view);
           link.appendChild(meta);
 
           list.appendChild(link);
         });
+
+        if (window.__ayHydrateCardViews) window.__ayHydrateCardViews(list);
 
         defaultBox.classList.add('hidden');
         results.classList.remove('hidden');

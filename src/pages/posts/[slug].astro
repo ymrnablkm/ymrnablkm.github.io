@@ -94,8 +94,9 @@ const tocItems = headings.map((h) => {
         {post.data.subtitle && (
           <p class="text-base text-text-secondary dark:text-[#A6A6A6] mb-4">{post.data.subtitle}</p>
         )}
-        <div class="flex flex-wrap items-center gap-4 text-sm text-text-muted dark:text-[#666666] mb-4">
+        <div class="flex flex-wrap items-center gap-4 text-sm text-text-muted dark:text-[#666666] mb-4" data-card-slug={post.id}>
           <span>📅 {new Date(post.data.date).toLocaleDateString('zh-CN')}</span>
+          <span class="card-view-meta post-view-meta hidden">阅读 <span class="card-view-num"></span></span>
         </div>
         {post.data.description && (
           <p class="text-lg text-text-secondary dark:text-[#A6A6A6] leading-relaxed">{post.data.description}</p>
@@ -484,8 +485,8 @@ const tocItems = headings.map((h) => {
   </script>
 
   <script is:inline>
-    // 浏览量统计：前台不再展示阅读数，但保留后台统计上报
-    // 同一设备同一篇文章只上报一次（永久标记），重复刷新/重开浏览器都不再写入。
+    // 浏览量统计与前台显示：同一设备同一篇文章只上报一次（永久标记），重复刷新不重复计数。
+    // 首次上报成功后用接口返回值刷新页面上的阅读数；已上报过则由全站批量接口读取。
     (function () {
       var slugEl = document.querySelector('[data-post-slug]');
       var slug = slugEl ? slugEl.getAttribute('data-post-slug') : '';
@@ -529,6 +530,9 @@ const tocItems = headings.map((h) => {
           // 写入失败（如额度耗尽）不写标记，下次访问会重新尝试上报。
           if (data && data.stored === true) {
             try { localStorage.setItem(countedKey, '1'); } catch (e) {}
+          }
+          if (data && typeof data.views === 'number' && typeof window.__ayApplyCardViews === 'function') {
+            window.__ayApplyCardViews(slug, data.views);
           }
         })
         .catch(function () { /* 上报失败时下次访问重试，不影响阅读 */ });

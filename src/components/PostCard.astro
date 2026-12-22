@@ -68,7 +68,7 @@ const doubleSizes = '(max-width: 767px) calc((100vw - 56px) / 2), 280px';
 const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
 ---
 
-<article class="card-hover bg-surface-card dark:bg-[#1E1E1E] rounded-card border border-surface-border dark:border-[#333333] overflow-hidden h-full">
+<article class="card-hover bg-surface-card dark:bg-[#1E1E1E] rounded-card border border-surface-border dark:border-[#333333] overflow-hidden h-full" data-card-slug={post.id}>
   <a href={`/posts/${post.id}`} class="block group h-full flex flex-col">
     <div class="p-5 flex flex-col flex-1 sm:p-6">
       <h2 class="text-lg font-semibold text-text-primary dark:text-[#F0F0F0] mb-2 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
@@ -169,6 +169,7 @@ const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
             </span>
           )}
           <span>📅 {new Date(post.data.date).toLocaleDateString('zh-CN')}</span>
+          <span class="card-view-meta hidden">阅读 <span class="card-view-num"></span></span>
         </div>
         {visibleResources > 0 && <span class="text-primary">{visibleResources} 个下载渠道</span>}
       </div>

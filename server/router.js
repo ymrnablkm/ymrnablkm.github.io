@@ -791,6 +791,56 @@ export async function handleApi(request, env, store) {
       }
     }
 
+    // ---------- 批量读取累计阅读数（公开接口，供文章卡片一次请求刷新） ----------
+    if (path === 'views/batch' && (method === 'GET' || method === 'OPTIONS')) {
+      const corsHeaders = { ...publicCorsHeaders(request), Vary: 'Origin' };
+      if (method === 'OPTIONS') return json({ ok: true }, 204, corsHeaders);
+
+      const slugs = Array.from(
+        new Set(
+          url.searchParams
+            .getAll('slug')
+            .map((slug) => String(slug || '').trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 200);
+
+      if (!slugs.length) {
+        return json({ ok: true, items: [] }, 200, {
+          ...corsHeaders,
+          'Cache-Control': 'no-store',
+        });
+      }
+
+      const viewsStore = createViewsStore(env);
+      try {
+        const all = await viewsStore.getAllViewCounts();
+        const counts = new Map(
+          (Array.isArray(all) ? all : []).map((item) => [item.slug, Number(item.views)])
+        );
+        return json(
+          {
+            ok: true,
+            items: slugs.map((slug) => {
+              const views = counts.get(slug);
+              return { slug, views: Number.isFinite(views) && views >= 0 ? Math.floor(views) : 0 };
+            }),
+          },
+          200,
+          {
+            ...corsHeaders,
+            'Cache-Control': 'public, max-age=0, s-maxage=5, stale-while-revalidate=30',
+          }
+        );
+      } catch (error) {
+        // 读取失败时不返回 0，前端保留已缓存或隐藏未知值
+        return json({ ok: false, items: [], error: '读取阅读数失败' }, 200, {
+          ...corsHeaders,
+          'Cache-Control': 'no-store',
+        });
+      }
+    }
+
     // ---------- 浏览量统计（公开接口，无需登录，支持跨域） ----------
     // views/storage、views/migrate、views/export 属于后台接口，交由下方登录校验分支处理
     if (parts[0] === 'views' && !['storage', 'migrate', 'export'].includes(parts[1])) {
