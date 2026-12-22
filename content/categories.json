@@ -95,7 +95,7 @@
     "name": "教程",
     "slug": "教程",
     "parent": "pc",
-    "icon": "📁",
+    "icon": "",
     "description": "",
     "cover": "",
     "order": 2,
