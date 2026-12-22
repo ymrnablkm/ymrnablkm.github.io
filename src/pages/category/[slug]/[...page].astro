@@ -125,7 +125,6 @@ const initialList = appMode ? allScopePosts.slice(0, PAGE_SIZE) : posts;
             role="tab"
             aria-selected="false"
           >
-            {child.icon && <span>{child.icon}</span>}
             {child.name}
             <em>{countOf(child.slug)}</em>
           </a>
@@ -368,6 +367,7 @@ const initialList = appMode ? allScopePosts.slice(0, PAGE_SIZE) : posts;
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
     padding: 7px 14px;
     border: 1px solid var(--mono-border);

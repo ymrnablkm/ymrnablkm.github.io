@@ -1,6 +1,6 @@
 ---
 import type { CollectionEntry } from 'astro:content';
-import { categoryBySlug, home } from '../lib/site';
+import { home, topCategoryBySlug } from '../lib/site';
 import { imageSrcSet } from '../lib/image-manifest';
 
 interface Props {
@@ -58,7 +58,7 @@ const emptyText = hot.mode === 'manual' ? '暂无热门资源' : '暂无数据';
     </p>
     <ol class="hot-list" data-hot-list>
       {(hot.mode === 'manual' ? manualVisible : autoVisible).map((post, index) => {
-        const category = post.data.category ? categoryBySlug(post.data.category) : undefined;
+        const category = post.data.category ? topCategoryBySlug(post.data.category) : undefined;
         const thumb = thumbOf(post);
         const hidden = hot.mode === 'auto';
         return (

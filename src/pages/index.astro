@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import PostCard from '../components/PostCard.astro';
 import HomeHot from '../components/HomeHot.astro';
 import { getCollection } from 'astro:content';
-import { site, home, categoryBySlug, isPostListed, isPinnedGlobally } from '../lib/site';
+import { site, home, topCategoryBySlug, isPostListed, isPinnedGlobally } from '../lib/site';
 import { imageSrcSet } from '../lib/image-manifest';
 
 const allPosts = await getCollection('posts');
@@ -74,7 +74,7 @@ const [leadFeatured, ...restFeatured] = featured;
                   <span class="featured-lead-desc">{leadFeatured.data.description}</span>
                 )}
                 <span class="featured-meta">
-                  {categoryBySlug(leadFeatured.data.category)?.name || '未分类'}
+                  {topCategoryBySlug(leadFeatured.data.category)?.name || '未分类'}
                   <span class="featured-dot">·</span>
                   {new Date(leadFeatured.data.date).toLocaleDateString('zh-CN')}
                 </span>
@@ -100,7 +100,7 @@ const [leadFeatured, ...restFeatured] = featured;
                   )}
                   <span class="featured-card-title">{post.data.title}</span>
                   <span class="featured-meta">
-                    {categoryBySlug(post.data.category)?.name || '未分类'}
+                    {topCategoryBySlug(post.data.category)?.name || '未分类'}
                     <span class="featured-dot">·</span>
                     {new Date(post.data.date).toLocaleDateString('zh-CN')}
                   </span>
@@ -126,7 +126,7 @@ const [leadFeatured, ...restFeatured] = featured;
       ) : (
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
           {latest.map((post, index) => (
-            <PostCard post={post} showPinned={isPinnedGlobally(post.data)} eager={index === 0} />
+            <PostCard post={post} showPinned={isPinnedGlobally(post.data)} eager={index === 0} topCategory />
           ))}
         </div>
       )}

@@ -299,6 +299,13 @@ export function categoryBySlug(slug: string) {
   return allCategories.find((item) => item.slug === resolved || item.id === resolved);
 }
 
+// 查文章所属的大分类：子分类会返回其顶级父分类
+export function topCategoryBySlug(slug: string) {
+  const category = categoryBySlug(slug);
+  if (!category?.parent) return category;
+  return categoryBySlug(category.parent) || category;
+}
+
 export function tagBySlug(slug: string) {
   return tags.find((item) => item.slug === slug);
 }
