@@ -36,7 +36,37 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       <span class="me-entry-arrow" aria-hidden="true">›</span>
     </a>
 
-    <!-- 原侧边栏入口：全部文章、关于本站与联系方式 -->
+    <!-- 我的收藏 -->
+    <section class="me-section" data-favorites-section>
+      <div class="me-section-head">
+        <h2><a class="me-title-link" href="/me/favorites">我的收藏 <em data-fav-count>0</em></a></h2>
+        <div class="me-section-actions">
+          <a class="me-view-all" href="/me/favorites">查看全部 ›</a>
+          <button type="button" class="me-text-btn" data-clear-favorites>清空</button>
+        </div>
+      </div>
+      <div class="me-list" data-favorites-list></div>
+      <p class="me-empty" data-favorites-empty hidden>还没有收藏任何文章</p>
+    </section>
+
+    <!-- 浏览历史 -->
+    <section class="me-section" data-history-section>
+      <div class="me-section-head">
+        <h2><a class="me-title-link" href="/me/history">浏览历史 <em data-history-count>0</em></a></h2>
+        <div class="me-section-actions">
+          <label class="me-switch">
+            <input type="checkbox" data-history-toggle checked />
+            <span>记录</span>
+          </label>
+          <a class="me-view-all" href="/me/history">查看全部 ›</a>
+          <button type="button" class="me-text-btn" data-clear-history>清空</button>
+        </div>
+      </div>
+      <div class="me-list" data-history-list></div>
+      <p class="me-empty" data-history-empty hidden>还没有浏览记录</p>
+    </section>
+
+    <!-- 关于本站 -->
     <section class="me-section">
       <div class="me-section-head">
         <h2>更多</h2>
@@ -49,32 +79,6 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
         </span>
         <span class="me-entry-arrow" aria-hidden="true">›</span>
       </a>
-    </section>
-
-    <!-- 我的收藏 -->
-    <section class="me-section" data-favorites-section>
-      <div class="me-section-head">
-        <h2>我的收藏 <em data-fav-count>0</em></h2>
-        <button type="button" class="me-text-btn" data-clear-favorites>清空</button>
-      </div>
-      <div class="me-list" data-favorites-list></div>
-      <p class="me-empty" data-favorites-empty hidden>还没有收藏任何文章</p>
-    </section>
-
-    <!-- 浏览历史 -->
-    <section class="me-section" data-history-section>
-      <div class="me-section-head">
-        <h2>浏览历史 <em data-history-count>0</em></h2>
-        <div class="me-section-actions">
-          <label class="me-switch">
-            <input type="checkbox" data-history-toggle checked />
-            <span>记录</span>
-          </label>
-          <button type="button" class="me-text-btn" data-clear-history>清空</button>
-        </div>
-      </div>
-      <div class="me-list" data-history-list></div>
-      <p class="me-empty" data-history-empty hidden>还没有浏览记录</p>
     </section>
 
     <!-- 个人空间数据管理 -->
@@ -213,7 +217,10 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       const list = loadFavorites();
       if (favoritesCount) favoritesCount.textContent = String(list.length);
       if (favoritesList) {
-        favoritesList.innerHTML = list.map((item: FavoriteEntry) => itemHtml(item, fmtDate(item.savedAt), 'fav')).join('');
+        favoritesList.innerHTML = list
+          .slice(0, 3)
+          .map((item: FavoriteEntry) => itemHtml(item, fmtDate(item.savedAt), 'fav'))
+          .join('');
       }
       if (favoritesEmpty) favoritesEmpty.hidden = list.length > 0;
     }
@@ -222,7 +229,10 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       const list = loadHistory();
       if (historyCount) historyCount.textContent = String(list.length);
       if (historyList) {
-        historyList.innerHTML = list.map((item: HistoryEntry) => itemHtml(item, fmtDate(item.viewedAt), 'history')).join('');
+        historyList.innerHTML = list
+          .slice(0, 3)
+          .map((item: HistoryEntry) => itemHtml(item, fmtDate(item.viewedAt), 'history'))
+          .join('');
       }
       if (historyEmpty) historyEmpty.hidden = list.length > 0;
     }
@@ -344,6 +354,21 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       } finally {
         fileInput.value = '';
       }
+    });
+
+    window.addEventListener('pageshow', () => {
+      renderFavorites();
+      renderHistory();
+      if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
+    });
+
+    window.addEventListener('storage', (event) => {
+      if (event.key && event.key !== 'ay_favorites_v1' && event.key !== 'ay_history_v1' && event.key !== 'ay_personal_settings_v1') {
+        return;
+      }
+      renderFavorites();
+      renderHistory();
+      if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
     });
 
     renderFavorites();
@@ -508,9 +533,32 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       font-variant-numeric: tabular-nums;
     }
 
+    .me-title-link {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .me-title-link:hover {
+      text-decoration: underline;
+    }
+
+    .me-view-all {
+      font-size: 12.5px;
+      color: var(--mono-text-secondary);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .me-view-all:hover {
+      color: var(--mono-text);
+      text-decoration: underline;
+    }
+
     .me-section-actions {
       display: flex;
       align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
       gap: 10px;
     }
 

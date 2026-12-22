@@ -1,0 +1,367 @@
+---
+import { getCollection } from 'astro:content';
+import { isPostVisible } from '../lib/site';
+
+interface Props {
+  kind: 'favorites' | 'history';
+}
+
+const { kind } = Astro.props;
+const isHistory = kind === 'history';
+const config = isHistory
+  ? {
+      title: '浏览历史',
+      subtitle: '当前浏览器保存的全部浏览记录，按最近浏览时间倒序排列。',
+      empty: '还没有浏览记录',
+    }
+  : {
+      title: '我的收藏',
+      subtitle: '当前浏览器保存的全部收藏文章，按收藏时间倒序排列。',
+      empty: '还没有收藏任何文章',
+    };
+
+const posts = (await getCollection('posts')).filter(isPostVisible);
+const index = posts.map((post) => ({
+  slug: post.id,
+  title: post.data.title,
+  description: post.data.description || '',
+  date: post.data.date.toISOString().slice(0, 10),
+}));
+const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
+---
+
+<div class="personal-page" data-personal-page data-kind={kind}>
+  <a class="personal-back" href="/me">← 返回我的</a>
+
+  <header class="personal-head">
+    <div class="personal-head-main">
+      <h1>{config.title} <em data-personal-count>0</em></h1>
+      <p>{config.subtitle}</p>
+    </div>
+    <div class="personal-actions">
+      {isHistory && (
+        <label class="personal-switch">
+          <input type="checkbox" data-history-toggle checked />
+          <span>记录</span>
+        </label>
+      )}
+      <button type="button" class="personal-clear" data-personal-clear disabled>清空</button>
+    </div>
+  </header>
+
+  <div class="personal-list" data-personal-list></div>
+  <p class="personal-empty" data-personal-empty hidden>{config.empty}</p>
+
+  <script type="application/json" id="personalPostIndex" set:html={indexJson}></script>
+</div>
+
+<script>
+  import {
+    clearFavorites,
+    clearHistory,
+    loadFavorites,
+    loadHistory,
+    loadSettings,
+    removeFavorite,
+    removeHistory,
+    setHistoryEnabled,
+    type FavoriteEntry,
+    type HistoryEntry,
+  } from '../lib/personal';
+
+  const root = document.querySelector<HTMLElement>('[data-personal-page]');
+  if (root) {
+    const kind = root.dataset.kind === 'history' ? 'history' : 'favorites';
+    const isHistory = kind === 'history';
+    const listEl = root.querySelector<HTMLElement>('[data-personal-list]');
+    const emptyEl = root.querySelector<HTMLElement>('[data-personal-empty]');
+    const countEl = root.querySelector<HTMLElement>('[data-personal-count]');
+    const clearBtn = root.querySelector<HTMLButtonElement>('[data-personal-clear]');
+    const historyToggle = root.querySelector<HTMLInputElement>('[data-history-toggle]');
+
+    let postIndex: Record<string, { slug: string; title: string; description: string; date: string }> = {};
+    try {
+      const list = JSON.parse(document.getElementById('personalPostIndex')?.textContent || '[]');
+      if (Array.isArray(list)) {
+        list.forEach((item) => {
+          if (item && item.slug) postIndex[item.slug] = item;
+        });
+      }
+    } catch (error) {
+      postIndex = {};
+    }
+
+    const fmtDate = (value: number) => {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+
+    function escapeHtml(value: string) {
+      return String(value).replace(/[&<>"']/g, (ch) => {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch;
+      });
+    }
+
+    function escapeAttr(value: string) {
+      return escapeHtml(value).replace(/`/g, '&#96;');
+    }
+
+    function itemHtml(entry: FavoriteEntry | HistoryEntry, meta: string) {
+      const live = postIndex[entry.slug];
+      const title = live?.title || entry.title || entry.slug;
+      const description = live?.description || entry.description || '';
+      const valid = Boolean(live);
+      const note = [meta, valid ? '' : '文章已失效'].filter(Boolean).join(' · ');
+      return `
+        <div class="personal-item" data-slug="${escapeAttr(entry.slug)}">
+          <span class="personal-item-main">
+            ${
+              valid
+                ? `<a class="personal-item-title" href="/posts/${encodeURIComponent(entry.slug)}">${escapeHtml(title)}</a>`
+                : `<span class="personal-item-title is-invalid">${escapeHtml(title)}</span>`
+            }
+            ${description ? `<span class="personal-item-desc">${escapeHtml(description)}</span>` : ''}
+            ${note ? `<span class="personal-item-meta">${escapeHtml(note)}</span>` : ''}
+          </span>
+          <button type="button" class="personal-item-remove" data-remove aria-label="移除">✕</button>
+        </div>`;
+    }
+
+    function render() {
+      const entries = isHistory ? loadHistory() : loadFavorites();
+      if (countEl) countEl.textContent = String(entries.length);
+      if (listEl) {
+        listEl.innerHTML = entries
+          .map((entry) => itemHtml(entry, isHistory ? fmtDate((entry as HistoryEntry).viewedAt) : ''))
+          .join('');
+      }
+      if (emptyEl) emptyEl.hidden = entries.length > 0;
+      if (clearBtn) clearBtn.disabled = entries.length === 0;
+      if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
+    }
+
+    clearBtn?.addEventListener('click', () => {
+      const entries = isHistory ? loadHistory() : loadFavorites();
+      if (!entries.length) return;
+      const message = isHistory
+        ? '确定清空全部浏览历史吗？'
+        : '确定清空全部收藏吗？此操作不可恢复。';
+      if (!window.confirm(message)) return;
+      if (isHistory) clearHistory();
+      else clearFavorites();
+      render();
+    });
+
+    listEl?.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement).closest('[data-remove]');
+      if (!target) return;
+      const row = target.closest('[data-slug]') as HTMLElement | null;
+      if (!row?.dataset.slug) return;
+      if (isHistory) removeHistory(row.dataset.slug);
+      else removeFavorite(row.dataset.slug);
+      render();
+    });
+
+    historyToggle?.addEventListener('change', () => {
+      setHistoryEnabled(historyToggle.checked);
+    });
+
+    window.addEventListener('pageshow', render);
+    window.addEventListener('storage', (event) => {
+      if (event.key && event.key !== 'ay_favorites_v1' && event.key !== 'ay_history_v1' && event.key !== 'ay_personal_settings_v1') {
+        return;
+      }
+      render();
+    });
+
+    render();
+  }
+</script>
+
+<style>
+  .personal-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+
+  .personal-back {
+    align-self: flex-start;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+    text-decoration: none;
+  }
+
+  .personal-back:hover {
+    color: var(--mono-text);
+    text-decoration: underline;
+  }
+
+  .personal-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px;
+  }
+
+  .personal-head-main {
+    min-width: 0;
+  }
+
+  .personal-head h1 {
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--mono-text);
+  }
+
+  .personal-head h1 em {
+    font-style: normal;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .personal-head p {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--mono-text-muted);
+  }
+
+  .personal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex: 0 0 auto;
+  }
+
+  .personal-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--mono-text-muted);
+  }
+
+  .personal-clear {
+    border: none;
+    background: none;
+    padding: 2px 4px;
+    font-size: 12.5px;
+    color: var(--mono-text-muted);
+    cursor: pointer;
+  }
+
+  .personal-clear:hover:not(:disabled) {
+    color: var(--mono-text);
+    text-decoration: underline;
+  }
+
+  .personal-clear:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .personal-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .personal-empty {
+    padding: 34px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+    border: 1px dashed var(--mono-border);
+    border-radius: 14px;
+  }
+
+  :global(.personal-item) {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 14px;
+    border: 1px solid var(--mono-border);
+    border-radius: 15px;
+    background: var(--mono-surface);
+  }
+
+  :global(.personal-item-main) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  :global(.personal-item-title) {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--mono-text);
+    text-decoration: none;
+    word-break: break-word;
+  }
+
+  :global(.personal-item-title:hover) {
+    text-decoration: underline;
+  }
+
+  :global(.personal-item-title.is-invalid) {
+    color: var(--mono-text-muted);
+  }
+
+  :global(.personal-item-desc) {
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--mono-text-secondary);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+  }
+
+  :global(.personal-item-meta) {
+    font-size: 11.5px;
+    color: var(--mono-text-muted);
+  }
+
+  :global(.personal-item-remove) {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    margin-top: -2px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--mono-text-muted);
+    cursor: pointer;
+  }
+
+  :global(.personal-item-remove:hover) {
+    background: var(--mono-surface-soft);
+    color: var(--mono-text);
+  }
+
+  @media (max-width: 480px) {
+    .personal-head {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .personal-actions {
+      width: 100%;
+      justify-content: flex-start;
+    }
+  }
+</style>

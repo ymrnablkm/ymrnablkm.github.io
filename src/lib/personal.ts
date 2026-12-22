@@ -92,7 +92,11 @@ function cleanHistory(input: any): HistoryEntry | null {
 export function loadFavorites(): FavoriteEntry[] {
   const raw = readJson(FAVORITES_KEY, []);
   if (!Array.isArray(raw)) return [];
-  return raw.map(cleanFavorite).filter((item): item is FavoriteEntry => Boolean(item)).slice(0, FAVORITES_LIMIT);
+  return raw
+    .map(cleanFavorite)
+    .filter((item): item is FavoriteEntry => Boolean(item))
+    .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+    .slice(0, FAVORITES_LIMIT);
 }
 
 export function isFavorite(slug: string) {
@@ -135,7 +139,11 @@ export function setHistoryEnabled(enabled: boolean) {
 export function loadHistory(): HistoryEntry[] {
   const raw = readJson(HISTORY_KEY, []);
   if (!Array.isArray(raw)) return [];
-  return raw.map(cleanHistory).filter((item): item is HistoryEntry => Boolean(item)).slice(0, HISTORY_LIMIT);
+  return raw
+    .map(cleanHistory)
+    .filter((item): item is HistoryEntry => Boolean(item))
+    .sort((a, b) => (b.viewedAt || 0) - (a.viewedAt || 0))
+    .slice(0, HISTORY_LIMIT);
 }
 
 export function recordHistory(entry: Omit<HistoryEntry, 'viewedAt'>) {

@@ -54,7 +54,7 @@ const emptyText = hot.mode === 'manual' ? '暂无热门资源' : '暂无数据';
 
   <div class="hot-shell">
     <p class="hot-status" data-hot-status>
-      {hot.mode === 'manual' && manualVisible.length === 0 ? emptyText : hot.mode === 'auto' ? '加载中…' : ''}
+      {hot.mode === 'manual' && manualVisible.length === 0 ? emptyText : ''}
     </p>
     <ol class="hot-list" data-hot-list>
       {(hot.mode === 'manual' ? manualVisible : autoVisible).map((post, index) => {
@@ -140,65 +140,134 @@ const emptyText = hot.mode === 'manual' ? '暂无热门资源' : '暂无数据';
     var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
     var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
     var apiBase = isGitHubPages ? CF_DOMAIN : '';
+    var CACHE_KEY = 'ay_hot_recent_v1';
+    var CACHE_TTL = 5 * 60 * 1000;
+    var CACHE_MAX = 200;
 
-    fetch(apiBase + '/api/views/recent?days=30', { credentials: isGitHubPages ? 'omit' : 'same-origin' })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data || data.supported !== true || !Array.isArray(data.items)) {
-          items.forEach(function (entry) {
-            entry.classList.add('hidden');
-          });
-          finish(0, '暂无数据');
-          return;
-        }
-
-        var views = {};
-        data.items.forEach(function (item) {
-          if (item && typeof item.slug === 'string') views[item.slug] = Number(item.views) || 0;
-        });
-
-        var ordered = items
-          .filter(function (entry) {
-            var slug = entry.getAttribute('data-hot-slug') || '';
-            return slug && views[slug] > 0;
-          })
-          .sort(function (a, b) {
-            var av = views[a.getAttribute('data-hot-slug')] || 0;
-            var bv = views[b.getAttribute('data-hot-slug')] || 0;
-            if (av !== bv) return bv - av;
-            return (parseInt(a.getAttribute('data-hot-index'), 10) || 0) - (parseInt(b.getAttribute('data-hot-index'), 10) || 0);
-          });
-
-        // 固定第一位：即使窗口内浏览量为 0，也按后台意愿排在第一位
-        var pinEntry = pin
-          ? items.find(function (entry) {
-              return entry.getAttribute('data-hot-slug') === pin;
-            })
-          : null;
-        if (pinEntry) {
-          ordered = ordered.filter(function (entry) {
-            return entry !== pinEntry;
-          });
-          ordered.unshift(pinEntry);
-        }
-
-        items.forEach(function (entry) {
-          entry.classList.add('hidden');
-        });
-        var shown = Math.min(ordered.length, MAX);
-        ordered.slice(0, MAX).forEach(function (entry, index) {
-          reveal(entry, index);
-        });
-        finish(shown, shown ? '' : '暂无数据');
-      })
-      .catch(function () {
-        items.forEach(function (entry) {
-          entry.classList.add('hidden');
-        });
-        finish(0, '暂无数据');
+    function normalizeItems(list) {
+      if (!Array.isArray(list)) return null;
+      var normalized = [];
+      list.forEach(function (item) {
+        if (!item || typeof item.slug !== 'string' || !item.slug) return;
+        var views = Number(item.views);
+        if (!isFinite(views) || views < 0) return;
+        normalized.push({ slug: item.slug, views: views });
       });
+      return normalized.slice(0, CACHE_MAX);
+    }
+
+    function readCache() {
+      try {
+        var raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return null;
+        var data = JSON.parse(raw);
+        if (!data || typeof data !== 'object') return null;
+        if (typeof data.savedAt !== 'number' || !isFinite(data.savedAt)) return null;
+        var normalized = normalizeItems(data.items);
+        if (!normalized) return null;
+        return { savedAt: data.savedAt, items: normalized };
+      } catch (error) {
+        try {
+          localStorage.removeItem(CACHE_KEY);
+        } catch (removeError) {}
+        return null;
+      }
+    }
+
+    function writeCache(list) {
+      try {
+        localStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({ savedAt: Date.now(), items: normalizeItems(list) || [] })
+        );
+      } catch (error) {}
+    }
+
+    function hideAll() {
+      items.forEach(function (entry) {
+        entry.classList.add('hidden');
+      });
+    }
+
+    function applyItems(list) {
+      var views = {};
+      list.forEach(function (item) {
+        if (item && typeof item.slug === 'string') views[item.slug] = Number(item.views) || 0;
+      });
+
+      var ordered = items
+        .filter(function (entry) {
+          var slug = entry.getAttribute('data-hot-slug') || '';
+          return slug && views[slug] > 0;
+        })
+        .sort(function (a, b) {
+          var av = views[a.getAttribute('data-hot-slug')] || 0;
+          var bv = views[b.getAttribute('data-hot-slug')] || 0;
+          if (av !== bv) return bv - av;
+          return (parseInt(a.getAttribute('data-hot-index'), 10) || 0) - (parseInt(b.getAttribute('data-hot-index'), 10) || 0);
+        });
+
+      // 固定第一位：即使窗口内浏览量为 0，也按后台意愿排在第一位
+      var pinEntry = pin
+        ? items.find(function (entry) {
+            return entry.getAttribute('data-hot-slug') === pin;
+          })
+        : null;
+      if (pinEntry) {
+        ordered = ordered.filter(function (entry) {
+          return entry !== pinEntry;
+        });
+        ordered.unshift(pinEntry);
+      }
+
+      hideAll();
+      var shown = Math.min(ordered.length, MAX);
+      ordered.slice(0, MAX).forEach(function (entry, index) {
+        reveal(entry, index);
+      });
+      finish(shown, shown ? '' : '暂无数据');
+      return shown;
+    }
+
+    function requestHot() {
+      fetch(apiBase + '/api/views/recent?days=30', { credentials: isGitHubPages ? 'omit' : 'same-origin' })
+        .then(function (response) {
+          if (!response.ok) throw new Error('hot request failed');
+          return response.json();
+        })
+        .then(function (data) {
+          if (!data || data.supported !== true || !Array.isArray(data.items)) {
+            throw new Error('hot data invalid');
+          }
+          var normalized = normalizeItems(data.items);
+          if (!normalized) throw new Error('hot data invalid');
+          writeCache(normalized);
+          applyItems(normalized);
+        })
+        .catch(function () {
+          // 请求失败时保留并继续展示上一次成功缓存
+          if (cached) {
+            applyItems(cached.items);
+            return;
+          }
+          hideAll();
+          finish(0, '暂无数据');
+        });
+    }
+
+    var cached = readCache();
+    if (cached) applyItems(cached.items);
+
+    var cacheAge = cached ? Date.now() - cached.savedAt : Infinity;
+    if (cached && cacheAge >= 0 && cacheAge < CACHE_TTL) {
+      return;
+    }
+
+    if (!cached) {
+      status.textContent = '加载中…';
+      status.classList.remove('hidden');
+    }
+    requestHot();
   })();
 </script>
 
