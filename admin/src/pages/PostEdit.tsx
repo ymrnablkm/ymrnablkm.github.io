@@ -269,11 +269,15 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   };
 
   const coverUrl = post.cover;
-  const currentCategory = data.categories.find((item) => item.slug === post.category);
+  // 分类顺序必须与「分类管理」保存的 order 一致；只影响显示顺序，不改动分类本身
+  const orderedCategories = [...data.categories].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const currentCategory = orderedCategories.find((item) => item.slug === post.category);
   const currentTop = currentCategory?.parent
-    ? data.categories.find((item) => item.id === currentCategory.parent)
+    ? orderedCategories.find((item) => item.id === currentCategory.parent)
     : currentCategory;
-  const subOptions = currentTop ? data.categories.filter((item) => item.parent === currentTop.id) : [];
+  const subOptions = currentTop
+    ? orderedCategories.filter((item) => item.parent === currentTop.id)
+    : [];
 
   return (
     <div className="stack">
@@ -386,7 +390,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                   onChange={(event) => update('category', event.target.value)}
                 >
                   <option value="">未分类</option>
-                  {data.categories
+                  {orderedCategories
                     .filter((item) => !item.parent)
                     .map((item) => (
                       <option key={item.id} value={item.slug}>

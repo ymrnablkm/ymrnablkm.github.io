@@ -38,16 +38,17 @@ export function PostsPage() {
   const [batchTagMode, setBatchTagMode] = useState<'add' | 'remove'>('add');
   const [busy, setBusy] = useState(false);
 
-  const topCategories = useMemo(
-    () => data.categories.filter((item) => !item.parent).sort((a, b) => (a.order || 0) - (b.order || 0)),
+  const orderedCategories = useMemo(
+    () => [...data.categories].sort((a, b) => (a.order || 0) - (b.order || 0)),
     [data.categories]
   );
+  const topCategories = useMemo(
+    () => orderedCategories.filter((item) => !item.parent),
+    [orderedCategories]
+  );
   const subCategories = useMemo(
-    () =>
-      topCategory
-        ? data.categories.filter((item) => item.parent === topCategory).sort((a, b) => (a.order || 0) - (b.order || 0))
-        : [],
-    [data.categories, topCategory]
+    () => (topCategory ? orderedCategories.filter((item) => item.parent === topCategory) : []),
+    [orderedCategories, topCategory]
   );
 
   const filtered = useMemo(() => {
@@ -592,7 +593,7 @@ export function PostsPage() {
                 {topCategories.map((top) => (
                   <optgroup key={top.id} label={top.name}>
                     <option value={top.slug}>{top.name}（大分类）</option>
-                    {data.categories
+                    {orderedCategories
                       .filter((item) => item.parent === top.id)
                       .map((child) => (
                         <option key={child.id} value={child.slug}>

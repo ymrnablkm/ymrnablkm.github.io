@@ -42,16 +42,34 @@ const ids = list.map((item) => item.id).join(',');
   </div>
 
   <script>
-    import { loadAnnouncementRead } from '../../lib/personal';
+    import {
+      loadAnnouncementRead,
+      migrateAnnouncementRead,
+      pruneAnnouncementRead,
+    } from '../../lib/personal';
+
+    const items = Array.from(document.querySelectorAll<HTMLElement>('[data-ann-id]'));
+    const existingIds = items.map((item) => item.dataset.annId || '').filter(Boolean);
+
+    // 兼容旧版整体已读数据，并清理已删除公告的本地记录
+    migrateAnnouncementRead(existingIds);
+    pruneAnnouncementRead(existingIds);
 
     const read = loadAnnouncementRead();
-    document.querySelectorAll<HTMLElement>('[data-ann-id]').forEach((item) => {
+    items.forEach((item) => {
       const id = item.dataset.annId || '';
       if (!id || read.includes(id)) return;
       item.classList.add('is-unread');
       const dot = item.querySelector<HTMLElement>('[data-ann-dot]');
       if (dot) dot.hidden = false;
     });
+
+    // 同步底部导航红点
+    const nav = document.getElementById('bottomNav');
+    const navDot = nav?.querySelector<HTMLElement>('[data-ann-dot]');
+    if (navDot) {
+      navDot.hidden = existingIds.every((id) => read.includes(id));
+    }
   </script>
 
   <style>

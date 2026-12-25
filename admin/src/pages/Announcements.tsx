@@ -130,7 +130,54 @@ export function AnnouncementsPage() {
           </button>
         </div>
         <div className="card-body" style={{ padding: 0 }}>
-          <div className="table-wrap">
+          <div className="only-mobile">
+            {list.map((item) => (
+              <div className="mobile-item" key={item.id}>
+                <div className="top">
+                  <div className="title">
+                    {item.title}
+                    <div className="muted">/{item.id}</div>
+                  </div>
+                  <span className={`badge ${item.status === 'published' ? 'green' : 'gray'}`}>
+                    {item.status === 'published' ? '已发布' : '草稿'}
+                  </span>
+                </div>
+                <div className="meta">
+                  <span className="badge gray">{TYPE_LABELS[item.type]}</span>
+                  <span className="muted">{formatDate(item.date)}</span>
+                </div>
+                {item.summary && <div className="mobile-desc">{item.summary}</div>}
+                <div className="actions">
+                  <button className="btn btn-sm" onClick={() => setEditing({ ...item })}>
+                    编辑
+                  </button>
+                  <button className="btn btn-sm" onClick={() => setPreview(item)}>
+                    预览
+                  </button>
+                  <button className="btn btn-sm" disabled={busy} onClick={() => toggleStatus(item)}>
+                    {item.status === 'published' ? '转草稿' : '发布'}
+                  </button>
+                  <button className="btn btn-sm" disabled={busy} onClick={() => move(item, -1)}>
+                    ↑
+                  </button>
+                  <button className="btn btn-sm" disabled={busy} onClick={() => move(item, 1)}>
+                    ↓
+                  </button>
+                  <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => remove(item)}>
+                    删除
+                  </button>
+                </div>
+              </div>
+            ))}
+            {list.length === 0 && (
+              <div className="empty">
+                <div className="icon">📣</div>
+                <p>还没有公告。公告只在「我的」页面展示，不会出现在首页。</p>
+              </div>
+            )}
+          </div>
+
+          <div className="only-desktop table-wrap">
             <table className="table">
               <thead>
                 <tr>

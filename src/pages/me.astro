@@ -139,7 +139,9 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       loadFavorites,
       loadHistory,
       loadSettings,
+      migrateAnnouncementRead,
       personalBackupFileName,
+      pruneAnnouncementRead,
       removeFavorite,
       removeHistory,
       setHistoryEnabled,
@@ -281,6 +283,9 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
     const annUnread = document.querySelector<HTMLElement>('[data-ann-unread]');
     if (annEntry && annUnread) {
       const ids = (annEntry.dataset.annIds || '').split(',').filter(Boolean);
+      // 兼容旧版整体已读数据，并清理已删除公告的本地记录
+      migrateAnnouncementRead(ids);
+      pruneAnnouncementRead(ids);
       const read = loadAnnouncementRead();
       const unread = ids.filter((id) => !read.includes(id)).length;
       annUnread.textContent = String(unread);

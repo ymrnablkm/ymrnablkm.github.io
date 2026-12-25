@@ -60,8 +60,18 @@ const announcementIds = announcements.map((item) => item.id).join(',');
 
     var current = normalize(location.pathname);
     var target = 'home';
-    if (current === '/me' || current.indexOf('/me/') === 0) target = 'me';
-    else if (current === '/categories' || current.indexOf('/category/') === 0) target = 'categories';
+    // 「我的」子页面：个人中心、收藏、历史、网站公告、关于本站
+    if (
+      current === '/me' ||
+      current.indexOf('/me/') === 0 ||
+      current === '/announcements' ||
+      current.indexOf('/announcements/') === 0 ||
+      current === '/about'
+    ) {
+      target = 'me';
+    } else if (current === '/categories' || current.indexOf('/category/') === 0) {
+      target = 'categories';
+    }
 
     nav.querySelectorAll('[data-nav-target]').forEach(function (link) {
       var active = link.getAttribute('data-nav-target') === target;
@@ -74,16 +84,22 @@ const announcementIds = announcements.map((item) => item.id).join(',');
     var dot = nav.querySelector('[data-ann-dot]');
     if (!ids.length || !dot) return;
     var read = [];
+    var legacyAll = false;
     try {
-      var parsed = JSON.parse(localStorage.getItem('ay_ann_read_v1') || '[]');
-      read = Array.isArray(parsed) ? parsed.map(String) : [];
+      var rawRead = localStorage.getItem('ay_ann_read_v1');
+      if (rawRead) {
+        var parsed = JSON.parse(rawRead);
+        if (Array.isArray(parsed)) read = parsed.map(String);
+        else legacyAll = true; // 旧版整体已读，交给「我的 / 公告」页迁移
+      }
     } catch (error) {
       read = [];
+      legacyAll = true;
     }
     var unread = ids.filter(function (id) {
       return read.indexOf(id) === -1;
     });
-    dot.hidden = unread.length === 0;
+    dot.hidden = legacyAll || unread.length === 0;
   })();
 </script>
 

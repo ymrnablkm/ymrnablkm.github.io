@@ -172,7 +172,98 @@ export function CategoriesPage() {
           </button>
         </div>
         <div className="card-body" style={{ padding: 0 }}>
-          <div className="table-wrap">
+          <div className="only-mobile cat-mobile">
+            {topLevel.map((category) => {
+              const children = childrenOf(category.id);
+              return (
+                <div className="mobile-item" key={category.id}>
+                  <div className="top">
+                    <span className="mobile-icon">{category.icon}</span>
+                    <div className="title">
+                      {category.name}
+                      <div className="muted">/category/{category.slug}</div>
+                    </div>
+                    <span className={`badge ${category.visible ? 'green' : 'gray'}`}>
+                      {category.visible ? '显示' : '隐藏'}
+                    </span>
+                  </div>
+                  <div className="meta">
+                    <span className="muted">
+                      大分类 · {children.length}/{MAX_CHILD} 个子分类
+                    </span>
+                    <span className="muted">文章 {countScope(category)}</span>
+                  </div>
+                  {category.description && <div className="mobile-desc">{category.description}</div>}
+                  <div className="actions">
+                    <button className="btn btn-sm" onClick={() => setEditing({ ...category })}>
+                      编辑
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      disabled={busy || children.length >= MAX_CHILD}
+                      onClick={() => setEditing(emptyCategory(children.length, category.id))}
+                    >
+                      ＋ 子分类
+                    </button>
+                    <button className="btn btn-sm" disabled={busy} onClick={() => toggleVisible(category)}>
+                      {category.visible ? '隐藏' : '显示'}
+                    </button>
+                    <button className="btn btn-sm" disabled={busy} onClick={() => move(category, -1)}>
+                      ↑
+                    </button>
+                    <button className="btn btn-sm" disabled={busy} onClick={() => move(category, 1)}>
+                      ↓
+                    </button>
+                    <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => startDelete(category)}>
+                      删除
+                    </button>
+                  </div>
+                  {children.length > 0 && (
+                    <div className="mobile-children">
+                      {children.map((child) => (
+                        <div className="mobile-child" key={child.id}>
+                          <div className="top">
+                            <span className="mobile-icon">{child.icon}</span>
+                            <div className="title">
+                              {child.name}
+                              <div className="muted">/category/{child.slug}</div>
+                            </div>
+                            <span className={`badge ${child.visible ? 'green' : 'gray'}`}>
+                              {child.visible ? '显示' : '隐藏'}
+                            </span>
+                          </div>
+                          <div className="meta">
+                            <span className="muted">子分类</span>
+                            <span className="muted">文章 {countPosts(child.slug)}</span>
+                          </div>
+                          <div className="actions">
+                            <button className="btn btn-sm" onClick={() => setEditing({ ...child })}>
+                              编辑
+                            </button>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => toggleVisible(child)}>
+                              {child.visible ? '隐藏' : '显示'}
+                            </button>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => move(child, -1)}>
+                              ↑
+                            </button>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => move(child, 1)}>
+                              ↓
+                            </button>
+                            <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => startDelete(child)}>
+                              删除
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {data.categories.length === 0 && <div className="empty">还没有分类，点击右上角新增。</div>}
+          </div>
+
+          <div className="only-desktop table-wrap">
             <table className="table">
               <thead>
                 <tr>

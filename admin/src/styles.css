@@ -1622,3 +1622,167 @@ img {
     width: 100%;
   }
 }
+
+/* ---------- 手机端通用加固 ---------- */
+.mobile-icon {
+  font-size: 18px;
+  line-height: 1.4;
+  flex: none;
+}
+
+.mobile-desc {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.mobile-children {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mobile-child {
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+
+.mobile-child .title {
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  /* 禁止整页被表格/长内容横向撑开，滚动交给 .table-wrap
+     使用 clip 而不是 hidden，避免 body 变成滚动容器导致顶部栏 sticky 失效 */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .shell,
+  .main,
+  .content {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .main {
+    margin-left: 0;
+  }
+
+  .content {
+    padding: 12px 12px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .card,
+  .card-body,
+  .card-head,
+  .stack,
+  .grid-2,
+  .grid-3,
+  .field,
+  .table-wrap,
+  .editor-layout {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .card-head {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+
+  .card-head h2 {
+    font-size: 14.5px;
+    min-width: 0;
+  }
+
+  .card-head .btn {
+    flex: none;
+  }
+
+  .card-body {
+    padding: 12px;
+  }
+
+  .card + .card {
+    margin-top: 12px;
+  }
+
+  /* 表格：横向滚动，单元格不再被压成一字一行 */
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .table {
+    min-width: 100%;
+  }
+
+  .table th,
+  .table td {
+    white-space: nowrap;
+  }
+
+  .table td .title-cell,
+  .table .title-cell {
+    max-width: calc(100vw - 200px);
+  }
+
+  .title-cell {
+    max-width: calc(100vw - 200px);
+  }
+
+  /* 表单与选择器占满一行，方便点按 */
+  .select,
+  .input,
+  .textarea {
+    font-size: 16px;
+  }
+
+  .row > .select,
+  .row > .input {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  /* 弹窗：贴边安全宽度 + 内部滚动，键盘弹出时按钮仍可滚动到 */
+  .modal-mask {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .modal {
+    max-width: 100%;
+    max-height: 88dvh;
+    border-radius: 14px;
+  }
+
+  .modal.wide {
+    max-width: 100%;
+  }
+
+  .modal-body {
+    padding: 14px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-foot {
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .toast-wrap {
+    width: calc(100vw - 24px);
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-item .actions .btn {
+    flex: 1 1 auto;
+  }
+}

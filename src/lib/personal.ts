@@ -35,9 +35,12 @@ const FAVORITES_KEY = 'ay_favorites_v1';
 const HISTORY_KEY = 'ay_history_v1';
 const SETTINGS_KEY = 'ay_personal_settings_v1';
 const ANN_READ_KEY = 'ay_ann_read_v1';
+// 旧版可能使用过的“整体已读”键，仅用于一次性迁移
+const ANN_LEGACY_KEYS = ['ay_ann_read', 'ay_ann_seen', 'ay_announcements_read'];
 
 export const FAVORITES_LIMIT = 200;
 export const HISTORY_LIMIT = 100;
+export const ANN_READ_LIMIT = 500;
 
 function readJson(key: string, fallback: unknown) {
   try {
@@ -164,19 +167,82 @@ export function clearHistory() {
   writeJson(HISTORY_KEY, []);
 }
 
+function normalizeAnnIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  input.forEach((item) => {
+    const id = String(item ?? '').trim();
+    if (id) seen.add(id);
+  });
+  return Array.from(seen);
+}
+
+// 兼容多种历史结构：["id"]、{ ids: [] }、{ "id": true }
+function parseAnnRead(raw: unknown): { ids: string[]; legacyAll: boolean } {
+  if (raw == null) return { ids: [], legacyAll: false };
+  if (Array.isArray(raw)) return { ids: normalizeAnnIds(raw), legacyAll: false };
+  if (typeof raw === 'object') {
+    const record = raw as Record<string, unknown>;
+    for (const key of ['ids', 'read', 'list', 'items']) {
+      if (Array.isArray(record[key])) return { ids: normalizeAnnIds(record[key]), legacyAll: false };
+    }
+    const mapped = Object.keys(record).filter((key) => Boolean(record[key]));
+    // 仅当键名都像公告 ID 时才按 { id: true } 映射解析，否则视为旧版“整体已读”
+    if (mapped.length > 0 && mapped.every((key) => /^ann[-_]/i.test(key))) {
+      return { ids: normalizeAnnIds(mapped), legacyAll: false };
+    }
+    return { ids: [], legacyAll: mapped.length > 0 };
+  }
+  // 字符串 / 数字 / 布尔：旧版“整体已读”标记
+  return { ids: [], legacyAll: true };
+}
+
 export function loadAnnouncementRead(): string[] {
-  const raw = readJson(ANN_READ_KEY, []);
-  return Array.isArray(raw) ? raw.map((item) => String(item)).filter(Boolean) : [];
+  return parseAnnRead(readJson(ANN_READ_KEY, null)).ids;
 }
 
 export function markAnnouncementRead(id: string) {
+  const key = String(id || '').trim();
+  if (!key) return;
   const list = loadAnnouncementRead();
-  if (!list.includes(id)) {
-    list.push(id);
-    writeJson(ANN_READ_KEY, list.slice(-500));
-  }
+  if (list.includes(key)) return;
+  list.push(key);
+  writeJson(ANN_READ_KEY, list.slice(-ANN_READ_LIMIT));
 }
 
+// 迁移旧版“整体已读”数据：把当前已存在的公告一次性标记为已读，
+// 之后新建的公告仍然显示为未读；同时清理旧键，避免反复迁移。
+export function migrateAnnouncementRead(existingIds: string[]) {
+  const raw = readJson(ANN_READ_KEY, null);
+  const parsed = parseAnnRead(raw);
+  const hasLegacyKey = ANN_LEGACY_KEYS.some((key) => {
+    try {
+      return localStorage.getItem(key) !== null;
+    } catch (error) {
+      return false;
+    }
+  });
+  if (!parsed.legacyAll && !hasLegacyKey) return;
+
+  const merged = Array.from(new Set([...parsed.ids, ...normalizeAnnIds(existingIds)]));
+  writeJson(ANN_READ_KEY, merged.slice(-ANN_READ_LIMIT));
+  ANN_LEGACY_KEYS.forEach((key) => {
+    try {
+      localStorage.removeItem(key);
+    } catch (error) {
+      /* 忽略清理失败 */
+    }
+  });
+}
+
+// 公告被删除后，清理对应的本地已读记录
+export function pruneAnnouncementRead(existingIds: string[]) {
+  if (!existingIds.length) return;
+  const keep = new Set(normalizeAnnIds(existingIds));
+  const list = loadAnnouncementRead();
+  const next = list.filter((id) => keep.has(id));
+  if (next.length !== list.length) writeJson(ANN_READ_KEY, next);
+}
 export function buildPersonalBackup(): PersonalBackup {
   return {
     app: 'AetherYard',
