@@ -104,6 +104,84 @@ const dateText = post.data.date.toISOString().slice(0, 10);
     })();
   </script>
 
+  <script is:inline define:vars={{ slug: post.id }}>
+    // R18 内容与普通文章使用完全一致的阅读/下载统计规则
+    (function () {
+      if (!slug) return;
+      var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
+      var isGitHubPages = location.hostname.indexOf('github.io') !== -1;
+      var apiBase = isGitHubPages ? CF_DOMAIN : '';
+      var credMode = isGitHubPages ? 'include' : 'same-origin';
+
+      function readVisitor(key) {
+        try {
+          var vid = localStorage.getItem(key) || '';
+          if (!/^[A-Za-z0-9_-]{8,64}$/.test(vid)) {
+            vid = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+            localStorage.setItem(key, vid);
+          }
+          return vid;
+        } catch (e) {
+          return '';
+        }
+      }
+
+      // 阅读上报：同一设备对同一篇只上报一次（与普通文章一致的去重规则）
+      var viewKey = 'ay_view_counted_' + slug;
+      var viewDone = false;
+      try {
+        viewDone = localStorage.getItem(viewKey) === '1';
+      } catch (e) {}
+      if (!viewDone) {
+        fetch(apiBase + '/api/views/' + encodeURIComponent(slug), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visitor: readVisitor('ay_view_visitor') }),
+          keepalive: true,
+          credentials: credMode,
+        })
+          .then(function (r) {
+            return r.json();
+          })
+          .then(function (data) {
+            if (data && data.stored === true) {
+              try {
+                localStorage.setItem(viewKey, '1');
+              } catch (e) {}
+            }
+          })
+          .catch(function () {});
+      }
+
+      // 下载上报：不阻止跳转，统计失败也照常打开原链接
+      var dlKey = 'ay_dl_' + slug;
+      var dlDone = false;
+      try {
+        dlDone = localStorage.getItem(dlKey) === '1';
+      } catch (e) {}
+      document.querySelectorAll('.r18-res-item').forEach(function (link) {
+        link.addEventListener('click', function () {
+          if (dlDone) return;
+          fetch(apiBase + '/api/download/' + encodeURIComponent(slug), {
+            method: 'POST',
+            body: JSON.stringify({ visitor: readVisitor('ay_dl_vid') }),
+            credentials: credMode,
+            keepalive: true,
+          })
+            .then(function (response) {
+              if (response.ok) {
+                dlDone = true;
+                try {
+                  localStorage.setItem(dlKey, '1');
+                } catch (e) {}
+              }
+            })
+            .catch(function () {});
+        });
+      });
+    })();
+  </script>
+
   <style>
     .r18-wrap {
       max-width: 760px;

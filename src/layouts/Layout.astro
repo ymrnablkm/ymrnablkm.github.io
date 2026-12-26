@@ -290,6 +290,8 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
       // 全站访问统计：只上报匿名标识，不采集正文、IP 或第三方脚本
       (function () {
         if (location.pathname.indexOf('/admin') === 0) return;
+        // 公告不计入阅读/浏览统计
+        if (location.pathname.indexOf('/announcements') === 0) return;
         if (navigator.doNotTrack === '1') return;
         var CF_DOMAIN = 'https://ymrnablkm-github-io.pages.dev';
         var isGitHubPages = location.hostname.indexOf('github.io') !== -1;

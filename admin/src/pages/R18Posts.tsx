@@ -113,6 +113,9 @@ export function R18PostsPage() {
                   {post.offline ? '已下架' : post.draft ? '草稿' : '已发布'}
                 </span>
                 <span className="muted">{formatDate(post.date)}</span>
+                <span className="muted">
+                  阅读 {data.viewCounts?.[post.slug] ?? 0} · 下载 {data.downloadCounts?.[post.slug] ?? 0}
+                </span>
               </div>
               <div className="actions">
                 <button className="btn btn-sm" onClick={() => navigate(`/r18/${post.slug}`)}>
@@ -142,6 +145,7 @@ export function R18PostsPage() {
                 <th>标题</th>
                 <th>访问地址</th>
                 <th>发布时间</th>
+                <th>阅读 / 下载</th>
                 <th>状态</th>
                 <th style={{ width: 190 }}>操作</th>
               </tr>
@@ -156,6 +160,9 @@ export function R18PostsPage() {
                   </td>
                   <td className="muted">/r18/{post.slug}/</td>
                   <td className="muted">{formatDate(post.date)}</td>
+                  <td className="muted">
+                    {data.viewCounts?.[post.slug] ?? 0} / {data.downloadCounts?.[post.slug] ?? 0}
+                  </td>
                   <td>
                     <span className={`badge ${post.offline ? 'gray' : post.draft ? 'gray' : 'green'}`}>
                       {post.offline ? '下架' : post.draft ? '草稿' : '发布'}

@@ -116,13 +116,14 @@ function createD1Store(db) {
     },
 
     // 按日下载趋势：直接来自 download_hits 的真实点击记录
+    // 日期按北京时间（UTC+8）归档，与阅读趋势的「自然日」口径保持一致
     async getDailyCounts(days = 30) {
       await ensureSchema();
       const span = Math.min(Math.max(Number(days) || 30, 7), 90);
-      const since = new Date(Date.now() - span * 24 * 60 * 60 * 1000).toISOString();
+      const since = new Date(Date.now() - (span + 1) * 24 * 60 * 60 * 1000).toISOString();
       const result = await db
         .prepare(
-          `SELECT substr(created_at, 1, 10) AS date, COUNT(*) AS count
+          `SELECT date(created_at, '+8 hours') AS date, COUNT(*) AS count
            FROM download_hits
            WHERE created_at >= ?
            GROUP BY date
@@ -215,6 +216,16 @@ export function createDownloadsStore(env) {
       return createD1Store(env.DOWNLOADS_DB);
     } catch (error) {
       console.warn('[downloads-store] D1 初始化失败，降级为 KV：', error.message);
+    }
+  }
+  // 只绑定了统计 D1（VIEWS_DB / STATS_DB）时也写入同一个库：
+  // 表名与阅读统计不冲突，避免下载统计悄悄落到内存导致后台始终显示 0。
+  const statsDb = env && (env.VIEWS_DB || env.STATS_DB);
+  if (statsDb) {
+    try {
+      return createD1Store(statsDb);
+    } catch (error) {
+      console.warn('[downloads-store] 统计 D1 初始化失败，降级为 KV：', error.message);
     }
   }
   if (env && env.VIEWS_KV) {

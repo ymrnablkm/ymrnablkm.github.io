@@ -63,33 +63,127 @@ function createKvBackend(kv) {
   };
 }
 
-function buildStore(backend, kind) {
+// ---------- Cloudflare D1 按日聚合（主存储，不再受 KV 写入额度影响） ----------
+const D1_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS stat_days (
+     date TEXT PRIMARY KEY,
+     pv INTEGER NOT NULL DEFAULT 0,
+     uv INTEGER NOT NULL DEFAULT 0,
+     mobile INTEGER NOT NULL DEFAULT 0,
+     desktop INTEGER NOT NULL DEFAULT 0,
+     updated_at TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS stat_day_visitors (
+     date TEXT NOT NULL,
+     visitor TEXT NOT NULL,
+     PRIMARY KEY (date, visitor)
+   )`,
+];
+
+function createD1Daily(db) {
+  let schemaReady = null;
+  const ensureSchema = () => {
+    if (!schemaReady) {
+      schemaReady = db
+        .batch(D1_SCHEMA.map((sql) => db.prepare(sql)))
+        .catch((error) => {
+          schemaReady = null;
+          throw error;
+        });
+    }
+    return schemaReady;
+  };
+
+  return {
+    async recordVisit({ visitorId, isMobile }) {
+      await ensureSchema();
+      const today = beijingDate(0);
+      const now = new Date().toISOString();
+      const visitor = hashVisitor(visitorId);
+
+      await db
+        .prepare('INSERT OR IGNORE INTO stat_day_visitors (date, visitor) VALUES (?, ?)')
+        .bind(today, visitor)
+        .run();
+
+      const row = await db
+        .prepare(
+          `INSERT INTO stat_days (date, pv, uv, mobile, desktop, updated_at)
+           VALUES (?, 1, 0, ?, ?, ?)
+           ON CONFLICT(date) DO UPDATE SET
+             pv = pv + 1,
+             mobile = mobile + ?,
+             desktop = desktop + ?,
+             updated_at = excluded.updated_at
+           RETURNING pv, uv`
+        )
+        .bind(today, isMobile ? 1 : 0, isMobile ? 0 : 1, now, isMobile ? 1 : 0, isMobile ? 0 : 1)
+        .first();
+
+      // uv 用独立表的去重访客数回填
+      const uvRow = await db
+        .prepare('SELECT COUNT(*) AS uv FROM stat_day_visitors WHERE date = ?')
+        .bind(today)
+        .first();
+
+      return { pv: Number(row && row.pv) || 1, uv: Number(uvRow && uvRow.uv) || 0 };
+    },
+
+    async getDays(minDate) {
+      await ensureSchema();
+      const result = await db
+        .prepare('SELECT date, pv, uv, mobile, desktop FROM stat_days WHERE date >= ?')
+        .bind(minDate)
+        .all();
+      const map = new Map();
+      for (const raw of (result && result.results) || []) {
+        map.set(String(raw.date), {
+          pv: Number(raw.pv) || 0,
+          uv: Number(raw.uv) || 0,
+          m: Number(raw.mobile) || 0,
+          d: Number(raw.desktop) || 0,
+        });
+      }
+      return map;
+    },
+  };
+}
+
+function buildStore({ kvBackend, db, kind }) {
   return {
     kind,
 
     async recordVisit({ visitorId, isMobile }) {
-      const today = beijingDate(0);
-      const key = `stat:day:${today}`;
-      const day = parseDay(await backend.get(key));
+      let result = null;
 
-      day.pv += 1;
-      if (isMobile) day.m += 1;
-      else day.d += 1;
-
-      const visitor = hashVisitor(visitorId);
-      if (!day.v.includes(visitor) && day.v.length < MAX_DAY_HASHES) {
-        day.v.push(visitor);
+      if (db) {
+        try {
+          result = await createD1Daily(db).recordVisit({ visitorId, isMobile });
+        } catch (error) {
+          console.warn('[analytics] D1 写入失败：', error && error.message);
+        }
       }
-      day.uv = day.v.length;
 
-      try {
-        await backend.put(key, JSON.stringify(day));
-      } catch (error) {
-        // 额度耗尽或瞬时失败时不影响页面，返回内存中的结果
-        if (!/limit exceeded|quota/i.test(String(error && error.message))) throw error;
-        return { pv: day.pv, uv: day.uv };
+      if (kvBackend) {
+        // KV 作为历史数据源与镜像，写入失败（额度耗尽）不影响 D1 的统计
+        try {
+          const today = beijingDate(0);
+          const key = `stat:day:${today}`;
+          const day = parseDay(await kvBackend.get(key));
+          day.pv += 1;
+          if (isMobile) day.m += 1;
+          else day.d += 1;
+          const visitor = hashVisitor(visitorId);
+          if (!day.v.includes(visitor) && day.v.length < MAX_DAY_HASHES) day.v.push(visitor);
+          day.uv = day.v.length;
+          await kvBackend.put(key, JSON.stringify(day));
+          if (!result) result = { pv: day.pv, uv: day.uv };
+        } catch (error) {
+          /* KV 写入失败时忽略，D1 已经留痕 */
+        }
       }
-      return { pv: day.pv, uv: day.uv };
+
+      return result || { pv: 0, uv: 0 };
     },
 
     async getOverview(days = 30) {
@@ -99,22 +193,31 @@ function buildStore(backend, kind) {
       const dates = [];
       for (let offset = span - 1; offset >= 0; offset--) dates.push(beijingDate(-offset));
 
-      const raws = await Promise.all(dates.map((date) => backend.get(`stat:day:${date}`)));
-      const all = dates.map((date, index) => ({ date, ...parseDay(raws[index]) })).map((item) => ({
-        date: item.date,
-        pv: item.pv,
-        uv: item.uv,
-        m: item.m,
-        d: item.d,
-      }));
+      const [kvRaws, d1Map] = await Promise.all([
+        kvBackend ? Promise.all(dates.map((date) => kvBackend.get(`stat:day:${date}`))) : Promise.resolve([]),
+        db ? createD1Daily(db).getDays(dates[0]).catch(() => new Map()) : Promise.resolve(new Map()),
+      ]);
+
+      // 两个来源记录的是同一批访问：逐日取较大值，既不会重复计数，也不会因为某一路写入失败而丢数据
+      const all = dates.map((date, index) => {
+        const kvDay = kvBackend ? parseDay(kvRaws[index]) : { pv: 0, uv: 0, m: 0, d: 0, v: [] };
+        const d1Day = d1Map.get(date) || { pv: 0, uv: 0, m: 0, d: 0 };
+        return {
+          date,
+          pv: Math.max(kvDay.pv, d1Day.pv),
+          uv: Math.max(kvDay.uv, d1Day.uv),
+          m: Math.max(kvDay.m, d1Day.m),
+          d: Math.max(kvDay.d, d1Day.d),
+        };
+      });
 
       const daily = all.slice(all.length - range);
       const sum = (list, key) => list.reduce((acc, item) => acc + (item[key] || 0), 0);
 
       // 兼容旧累计键：取按日累加与旧累计值中的较大者，确保历史数据不减少
       const [legacyPvRaw, legacyUvRaw] = await Promise.all([
-        backend.get('stat:pvtotal'),
-        backend.get('stat:uvall'),
+        kvBackend ? kvBackend.get('stat:pvtotal') : Promise.resolve(null),
+        kvBackend ? kvBackend.get('stat:uvall') : Promise.resolve(null),
       ]);
       const legacyPv = parseInt(legacyPvRaw || '0', 10) || 0;
       const legacyUv = parseInt(legacyUvRaw || '0', 10) || 0;
@@ -122,6 +225,7 @@ function buildStore(backend, kind) {
       const dailyUv = sum(all, 'uv');
 
       return {
+        source: kind,
         daily,
         totalPv: Math.max(legacyPv, dailyPv),
         totalUv: Math.max(legacyUv, dailyUv),
@@ -143,6 +247,11 @@ function buildStore(backend, kind) {
 
 export function createAnalyticsStore(env) {
   if (env && env.ANALYTICS_STORE) return env.ANALYTICS_STORE;
-  if (env && env.VIEWS_KV) return buildStore(createKvBackend(env.VIEWS_KV), 'kv');
-  return buildStore(createMemoryBackend(), 'memory');
+  const db = (env && (env.VIEWS_DB || env.STATS_DB)) || null;
+  const kv = (env && env.VIEWS_KV) || null;
+  if (db && kv) return buildStore({ db, kvBackend: createKvBackend(kv), kind: 'd1+kv' });
+  if (db) return buildStore({ db, kvBackend: null, kind: 'd1' });
+  if (kv) return buildStore({ db: null, kvBackend: createKvBackend(kv), kind: 'kv' });
+  // 本地开发：内存后端（dev-server 单进程），保证今日/近 30 天在本地可验证
+  return buildStore({ db: null, kvBackend: createMemoryBackend(), kind: 'memory' });
 }

@@ -127,6 +127,14 @@ export function Dashboard() {
 
       {analyticsError && <div className="alert error">{analyticsError}</div>}
 
+      <p className="muted" style={{ margin: 0 }}>
+        统计来源：浏览 {analytics ? (analytics.overview as any).source || '未知' : '未连接'} · 下载{' '}
+        {data.downloadSource || '未连接'}
+        {analytics && (analytics.overview as any).source === 'memory'
+          ? '（内存：服务重启后归零，需在部署环境绑定统计 D1）'
+          : ''}
+      </p>
+
       <div className="card">
         <div className="card-head">
           <h2>快捷入口</h2>

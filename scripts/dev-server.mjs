@@ -21,9 +21,7 @@ const env = {
   SESSION_SECRET: process.env.SESSION_SECRET || 'local-dev-secret-change-me',
   GITHUB_REPO: 'ymrnablkm/ymrnablkm.github.io',
   GITHUB_BRANCH: 'main',
-  DOWNLOADS_STORE: createDownloadsStore({}), // 共享实例，进程内持久化下载点击数
   LINKCHECK_STORE: createLinkcheckStore({}),
-  ANALYTICS_STORE: createAnalyticsStore({}),
 };
 
 const store = createLocalStore(env);
@@ -36,6 +34,12 @@ try {
 } catch (error) {
   console.warn('本地 D1 不可用，阅读数改用内存存储：', error.message);
 }
+
+// 下载与访问统计的共享实例必须在 VIEWS_DB 绑定之后再创建，
+// 否则会拿到空 env 退化成内存存储，本地就无法验证真实统计链路。
+env.DOWNLOADS_STORE = createDownloadsStore(env);
+env.ANALYTICS_STORE = createAnalyticsStore(env);
+console.log('下载统计存储：' + env.DOWNLOADS_STORE.kind + '｜访问统计存储：' + env.ANALYTICS_STORE.kind);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
