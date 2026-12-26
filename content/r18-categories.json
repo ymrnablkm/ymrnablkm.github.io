@@ -5,5 +5,12 @@
     "slug": "软件",
     "description": "",
     "order": 1
+  },
+  {
+    "id": "网站",
+    "name": "网站",
+    "slug": "网站",
+    "description": "",
+    "order": 2
   }
 ]
