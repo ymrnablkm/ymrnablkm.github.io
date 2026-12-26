@@ -2,11 +2,19 @@
 import Layout from '../../layouts/Layout.astro';
 import { getCollection } from 'astro:content';
 import { isPostVisible } from '../../lib/site';
+import r18CategoriesData from '../../../content/r18-categories.json';
 
 // 只读取 content/r18 独立集合；草稿、已下架不生成展示
 const posts = (await getCollection('r18'))
   .filter(isPostVisible)
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+
+// R18 子分类独立体系（content/r18-categories.json），与普通分类互不影响
+const categories = (Array.isArray(r18CategoriesData) ? [...r18CategoriesData] : []).sort(
+  (a: any, b: any) => (Number(a.order) || 0) - (Number(b.order) || 0)
+);
+const countOf = (category: any) =>
+  posts.filter((post) => post.data.category === category.id || post.data.category === category.slug).length;
 
 const dateText = (value: Date) => value.toISOString().slice(0, 10);
 ---
@@ -41,26 +49,46 @@ const dateText = (value: Date) => value.toISOString().slice(0, 10);
         <p>共 {posts.length} 篇内容 · 仅在专区内展示</p>
       </header>
 
+      <nav class="r18-cats" data-r18-cats aria-label="R18 子分类">
+        <button class="r18-chip is-active" type="button" data-r18-cat="">全部 {posts.length}</button>
+        {categories.map((category: any) => (
+          <button class="r18-chip" type="button" data-r18-cat={category.id}>
+            {category.name} {countOf(category)}
+          </button>
+        ))}
+      </nav>
+
       {posts.length === 0 ? (
         <div class="r18-empty">暂无内容</div>
       ) : (
-        <div class="r18-list">
-          {posts.map((post) => (
-            <a
-              class="r18-item"
-              href={`/r18/${post.id}/`}
-              rel="nofollow"
-              data-astro-prefetch="false"
-            >
-              <span class="r18-item-title">{post.data.title}</span>
-              <span class="r18-item-meta">
-                {dateText(post.data.date)}
-                {post.data.tags.length > 0 && <span> · {post.data.tags.slice(0, 3).join(' / ')}</span>}
-              </span>
-              {post.data.description && <span class="r18-item-desc">{post.data.description}</span>}
-            </a>
-          ))}
-        </div>
+        <>
+          <div class="r18-list" data-r18-list>
+            {posts.map((post) => (
+              <a
+                class="r18-item"
+                href={`/r18/${post.id}/`}
+                rel="nofollow"
+                data-astro-prefetch="false"
+                data-cat={post.data.category || ''}
+              >
+                <span class="r18-item-title">{post.data.title}</span>
+                <span class="r18-item-meta">
+                  {dateText(post.data.date)}
+                  {post.data.category && (
+                    <span>
+                      {' · '}
+                      {categories.find((item: any) => item.id === post.data.category || item.slug === post.data.category)?.name ||
+                        post.data.category}
+                    </span>
+                  )}
+                  {post.data.tags.length > 0 && <span> · {post.data.tags.slice(0, 3).join(' / ')}</span>}
+                </span>
+                {post.data.description && <span class="r18-item-desc">{post.data.description}</span>}
+              </a>
+            ))}
+          </div>
+          <div class="r18-empty" data-r18-empty hidden>该分类下暂无文章</div>
+        </>
       )}
 
       <p class="r18-note">
@@ -99,6 +127,37 @@ const dateText = (value: Date) => value.toISOString().slice(0, 10);
           body.focus();
         });
       }
+    })();
+  </script>
+
+  <script is:inline>
+    // R18 子分类切换：纯前端过滤，不整页刷新
+    (function () {
+      var chips = document.querySelectorAll('[data-r18-cat]');
+      var list = document.querySelector('[data-r18-list]');
+      var empty = document.querySelector('[data-r18-empty]');
+      if (!chips.length || !list) return;
+      var items = list.querySelectorAll('.r18-item');
+
+      function apply(cat) {
+        var shown = 0;
+        items.forEach(function (item) {
+          var match = !cat || item.getAttribute('data-cat') === cat;
+          item.hidden = !match;
+          if (match) shown += 1;
+        });
+        if (empty) empty.hidden = shown > 0;
+        chips.forEach(function (chip) {
+          chip.classList.toggle('is-active', chip.getAttribute('data-r18-cat') === cat);
+        });
+      }
+
+      chips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          apply(chip.getAttribute('data-r18-cat') || '');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
     })();
   </script>
 
@@ -193,6 +252,38 @@ const dateText = (value: Date) => value.toISOString().slice(0, 10);
     .r18-head p {
       font-size: 13px;
       color: var(--mono-text-muted);
+    }
+
+    .r18-cats {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      scrollbar-width: none;
+    }
+
+    .r18-cats::-webkit-scrollbar {
+      display: none;
+    }
+
+    .r18-chip {
+      flex: none;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--mono-text-secondary);
+      font-size: 12.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .r18-chip.is-active {
+      background: #f0f0f0;
+      color: #0b0b0b;
+      border-color: transparent;
+      font-weight: 600;
     }
 
     .r18-list {

@@ -378,9 +378,8 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
     }
 
     const nextPost = { ...post, draft: publish === undefined ? post.draft : !publish };
-    // R18 作用域强制规则：不写分类、不参与精选/置顶/热门（服务端同样会清理）
+    // R18 作用域强制规则：保留 R18 子分类，但不参与精选/置顶/热门（服务端同样会校验）
     if (isR18) {
-      nextPost.category = '';
       nextPost.featured = false;
       nextPost.pinned = false;
       nextPost.pinnedHome = false;
@@ -756,8 +755,24 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
               </div>
             )}
             {isR18 && (
-              <div className="alert">
-                R18 内容存放在独立目录，不参与分类、精选、热门与置顶，也不会出现在首页、分类页与搜索结果中。
+              <div className="field">
+                <label>R18 子分类</label>
+                <select
+                  className="select"
+                  value={post.category || ''}
+                  onChange={(event) => update('category', event.target.value)}
+                >
+                  <option value="">未分类</option>
+                  {(data.r18Categories || []).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="muted" style={{ marginTop: 4 }}>
+                  R18 子分类独立于普通分类；内容不参与普通首页、分类、精选、热门与置顶。
+                  {(!data.r18Categories || data.r18Categories.length === 0) && ' 还没有子分类，可先在 R18 管理页新增。'}
+                </p>
               </div>
             )}
 

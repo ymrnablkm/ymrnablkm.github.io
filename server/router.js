@@ -19,6 +19,7 @@ import {
 import {
   POSTS_DIR,
   R18_DIR,
+  R18_CATEGORIES_FILE,
   PAGES_DIR,
   TRASH_DIR,
   MEDIA_DIR,
@@ -29,6 +30,7 @@ import {
   normalizePost,
   normalizePage,
   normalizeCategory,
+  normalizeR18Category,
   normalizeTag,
   normalizeNavItem,
   normalizeSlug,
@@ -1189,13 +1191,14 @@ export async function handleApi(request, env, store) {
     }
 
     if (path === 'bootstrap' && method === 'GET') {
-      const [siteFile, homeFile, categoryFile, tagFile, navFile, announcementFile] = await Promise.all([
+      const [siteFile, homeFile, categoryFile, tagFile, navFile, announcementFile, r18CategoryFile] = await Promise.all([
         readJsonFile(store, 'content/site.json', DEFAULT_SITE),
         readJsonFile(store, 'content/home.json', DEFAULT_HOME),
         readJsonFile(store, 'content/categories.json', []),
         readJsonFile(store, 'content/tags.json', []),
         readJsonFile(store, 'content/nav.json', []),
         readJsonFile(store, 'content/announcements.json', []),
+        readJsonFile(store, R18_CATEGORIES_FILE, []),
       ]);
       const [posts, r18Posts, pages, trash, media, status] = await Promise.all([
         loadPosts(store),
@@ -1234,6 +1237,8 @@ export async function handleApi(request, env, store) {
         home: homeFile.data,
         homeSha: homeFile.sha,
         categories: categoryFile.data,
+        // R18 子分类独立体系（与普通分类完全隔离）
+        r18Categories: [...r18CategoryFile.data].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)),
         categoriesSha: categoryFile.sha,
         tags: tagFile.data,
         tagsSha: tagFile.sha,
@@ -1724,25 +1729,130 @@ export async function handleApi(request, env, store) {
       }
     }
 
+    // ---------- R18 子分类（独立文件、独立体系，与普通分类互不干扰） ----------
+    if (parts[0] === 'r18-categories') {
+      const file = await readJsonFile(store, R18_CATEGORIES_FILE, []);
+      const list = Array.isArray(file.data) ? file.data : [];
+      const sorted = [...list].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+
+      if (parts.length === 1 && method === 'GET') {
+        return ok({ categories: sorted, sha: file.sha });
+      }
+
+      if (parts.length === 1 && method === 'POST') {
+        const body = await readJson(request);
+        const category = normalizeR18Category((body && body.category) || body || {}, list.length);
+        if (list.some((item) => item.id === category.id || item.slug === category.slug)) {
+          return fail(`R18 子分类「${category.name}」已存在`, 409);
+        }
+        const result = await writeJsonFile(
+          store,
+          R18_CATEGORIES_FILE,
+          [...list, category],
+          commitMessage('新增 R18 子分类', category.name),
+          file.sha
+        );
+        return ok({ category, sha: result.sha, commit: result.commit });
+      }
+
+      if (parts.length === 2) {
+        const id = decodeURIComponent(parts[1]);
+        const index = list.findIndex((item) => item.id === id || item.slug === id);
+        if (index === -1) return fail('R18 子分类不存在', 404);
+        const target = list[index];
+
+        if (method === 'PUT') {
+          const body = await readJson(request);
+          if (!body || !body.category) return fail('缺少分类数据');
+          const next = normalizeR18Category({ ...target, ...body.category, id: target.id }, index);
+          next.id = target.id;
+          next.slug = target.slug;
+          const nextList = list.map((item, i) => (i === index ? next : item));
+          const result = await writeJsonFile(
+            store,
+            R18_CATEGORIES_FILE,
+            nextList,
+            commitMessage('更新 R18 子分类', next.name),
+            body.sha || file.sha
+          );
+          return ok({ category: next, sha: result.sha, commit: result.commit });
+        }
+
+        if (method === 'DELETE') {
+          const r18Posts = await loadPosts(store, R18_DIR);
+          const affected = r18Posts.filter((post) => post.category === target.id || post.category === target.slug);
+          const moveTo = String(url.searchParams.get('moveTo') || '').trim();
+          if (affected.length > 0) {
+            if (!moveTo) {
+              return fail(`该子分类下还有 ${affected.length} 篇 R18 内容，请先选择迁移目标（或填 none 改为未分类）。`, 409);
+            }
+            if (moveTo !== 'none' && !list.some((item) => item.id === moveTo && item.id !== target.id)) {
+              return fail('迁移目标分类不存在', 400);
+            }
+            for (const post of affected) {
+              const path = `${R18_DIR}/${post.slug}.md`;
+              const current = await store.getFile(path);
+              if (!current) continue;
+              const nextPost = { ...post, category: moveTo === 'none' ? '' : moveTo };
+              await store.putFile(path, serializePost(nextPost), commitMessage('迁移 R18 子分类', post.title), current.sha);
+            }
+          }
+          const nextList = list.filter((item) => item.id !== target.id);
+          const result = await writeJsonFile(
+            store,
+            R18_CATEGORIES_FILE,
+            nextList,
+            commitMessage('删除 R18 子分类', target.name),
+            file.sha
+          );
+          return ok({ deleted: true, moved: affected.length, sha: result.sha, commit: result.commit });
+        }
+      }
+      return fail('不支持的 R18 子分类操作', 405);
+    }
+
     // ---------- 文章（普通 / R18 双作用域，物理目录隔离） ----------
     if (parts[0] === 'posts') {
       // scope=r18 时读写 content/r18，其余一律读写 content/posts，两者互不可见
       const scope = url.searchParams.get('scope') === 'r18' ? 'r18' : 'normal';
       const dir = scope === 'r18' ? R18_DIR : POSTS_DIR;
       const scopeLabel = scope === 'r18' ? 'R18 内容' : '文章';
-      // 作用域规则：R18 不进入分类/置顶/推荐/热门；普通文章不允许占用公告分类
-      const scopeError = (post) => {
+      // 作用域规则：R18 只能用 R18 子分类，普通文章不能占用公告分类或 R18 子分类
+      let r18CategoryKeys = null;
+      const getR18CategoryKeys = async () => {
+        if (!r18CategoryKeys) {
+          const file = await readJsonFile(store, R18_CATEGORIES_FILE, []);
+          r18CategoryKeys = new Set();
+          for (const item of Array.isArray(file.data) ? file.data : []) {
+            if (item.id) r18CategoryKeys.add(String(item.id));
+            if (item.slug) r18CategoryKeys.add(String(item.slug));
+          }
+        }
+        return r18CategoryKeys;
+      };
+      const scopeError = async (post) => {
         if (scope === 'r18') {
-          post.category = '';
           post.featured = false;
           post.pinned = false;
           post.pinnedHome = false;
           post.pinnedCategory = false;
           post.hotPinned = false;
+          const raw = String(post.category || '').trim();
+          if (!raw) {
+            post.category = '';
+            return '';
+          }
+          const keys = await getR18CategoryKeys();
+          if (!keys.has(raw)) return 'R18 内容只能选择 R18 专区的子分类，普通分类不能用于 R18 内容。';
+          post.category = raw;
           return '';
         }
         if (isAnnouncementCategory(post.category)) {
           return '公告请使用「公告管理」发布，普通文章不能保存到公告分类。';
+        }
+        const raw = String(post.category || '').trim();
+        if (raw && (await getR18CategoryKeys()).has(raw)) {
+          return '该分类属于 R18 专区，普通文章不能使用。';
         }
         return '';
       };
@@ -1754,7 +1864,7 @@ export async function handleApi(request, env, store) {
         const body = await readJson(request);
         if (!body || !body.post) return fail('缺少文章数据');
         const post = normalizePost(body.post, body.post.body || '', '');
-        const ruleError = scopeError(post);
+        const ruleError = await scopeError(post);
         if (ruleError) return fail(ruleError, 400);
         post.slug = normalizeSlug(body.slug || post.title, 'post');
         post.date = toDateString(body.post.date);
@@ -1778,7 +1888,7 @@ export async function handleApi(request, env, store) {
           const current = await store.getFile(filePath);
           if (!current) return fail(`${scopeLabel}不存在，可能已被删除`, 404);
           const post = normalizePost(body.post, body.post.body || '', slug);
-          const ruleError = scopeError(post);
+          const ruleError = await scopeError(post);
           if (ruleError) return fail(ruleError, 400);
           post.date = toDateString(body.post.date);
           const nextSlug = normalizeSlug(body.newSlug || body.post.slug || slug, slug);

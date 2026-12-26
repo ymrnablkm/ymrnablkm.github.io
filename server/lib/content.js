@@ -247,6 +247,21 @@ export function normalizeCategory(item = {}, index = 0) {
   };
 }
 
+// R18 子分类：独立文件、独立体系，不进入普通分类
+export const R18_CATEGORIES_FILE = 'content/r18-categories.json';
+
+export function normalizeR18Category(item = {}, index = 0) {
+  const name = String(item.name || '').trim();
+  const slug = normalizeSlug(item.slug || item.id || name, `r18-${index + 1}`);
+  return {
+    id: String(item.id || slug).trim(),
+    name: name || '未命名分类',
+    slug,
+    description: String(item.description || '').trim(),
+    order: Number(item.order) || index + 1,
+  };
+}
+
 export function normalizeTag(item = {}, index = 0) {
   const name = String(item.name || '').trim();
   const slug = normalizeSlug(item.slug || item.id || name, `tag-${index + 1}`);

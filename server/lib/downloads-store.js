@@ -33,6 +33,12 @@ export const D1_SCHEMA = [
      PRIMARY KEY (slug, visitor_id, day)
    )`,
   `CREATE INDEX IF NOT EXISTS idx_download_hits_daily ON download_hits_daily (slug, day)`,
+  // 迁移标记：旧 KV 历史累计值只并入一次，避免重复计入
+  `CREATE TABLE IF NOT EXISTS download_meta (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`,
 ];
 
 // 北京时间自然日
@@ -76,8 +82,10 @@ function createMemoryStore() {
 }
 
 // ---------- Cloudflare D1 实现 ----------
-function createD1Store(db) {
+// legacyKv：旧版把累计点击存在 KV 的 download:<slug>，这里做一次性增量迁移，保证历史下载不丢
+function createD1Store(db, legacyKv = null) {
   let schemaReady = null;
+  let legacyReady = null;
 
   const ensureSchema = () => {
     if (!schemaReady) {
@@ -91,8 +99,73 @@ function createD1Store(db) {
     return schemaReady;
   };
 
+  // 把 KV 里的历史累计下载并入 D1（只执行一次，追加而不是覆盖）
+  const mergeLegacyOnce = () => {
+    if (!legacyKv) return Promise.resolve(false);
+    if (legacyReady) return legacyReady;
+    legacyReady = (async () => {
+      await ensureSchema();
+      const done = await db.prepare("SELECT value FROM download_meta WHERE key = 'legacy_kv_merged'").first();
+      if (done && String(done.value) === '1') return false;
+
+      const items = [];
+      let cursor;
+      do {
+        const page = await legacyKv.list({ prefix: 'download:', cursor });
+        const keys = (page && page.keys) || [];
+        const values = await Promise.all(keys.map((key) => legacyKv.get(key.name)));
+        keys.forEach((key, index) => {
+          const count = parseInt(values[index] || '0', 10) || 0;
+          if (count > 0) items.push({ slug: key.name.slice('download:'.length), count });
+        });
+        cursor = page && !page.list_complete ? page.cursor : undefined;
+      } while (cursor);
+
+      const now = new Date().toISOString();
+      const mark = () =>
+        db
+          .prepare(
+            `INSERT INTO download_meta (key, value, updated_at) VALUES ('legacy_kv_merged', '1', ?)
+             ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at`
+          )
+          .bind(now)
+          .run();
+
+      if (items.length === 0) {
+        await mark();
+        return false;
+      }
+
+      // D1 batch 单次参数有限，分批提交；同一篇的旧值只加一次
+      for (let i = 0; i < items.length; i += 40) {
+        const chunk = items.slice(i, i + 40);
+        await db.batch(
+          chunk.map((item) =>
+            db
+              .prepare(
+                `INSERT INTO download_counts (slug, download_count, updated_at) VALUES (?, ?, ?)
+                 ON CONFLICT(slug) DO UPDATE SET
+                   download_count = download_count + excluded.download_count,
+                   updated_at = excluded.updated_at`
+              )
+              .bind(item.slug, item.count, now)
+          )
+        );
+      }
+      await mark();
+      return true;
+    })().catch((error) => {
+      // 迁移失败不影响正常统计，下次读取时重试
+      legacyReady = null;
+      console.warn('[downloads-store] 历史下载迁移失败：', error && error.message);
+      return false;
+    });
+    return legacyReady;
+  };
+
   return {
-    kind: 'd1',
+    kind: legacyKv ? 'd1+kv' : 'd1',
+    mergeLegacyOnce,
 
     async recordHit(slug, visitorId) {
       await ensureSchema();
@@ -139,6 +212,12 @@ function createD1Store(db) {
 
     async getAllCounts() {
       await ensureSchema();
+      // 首次读取时把旧 KV 历史累计并入 D1（只做一次）
+      try {
+        await mergeLegacyOnce();
+      } catch (error) {
+        /* 迁移失败不阻塞读取 */
+      }
       const result = await db.prepare('SELECT slug, download_count FROM download_counts').all();
       const rows = (result && result.results) || [];
       return rows.map((row) => ({ slug: row.slug, count: Number(row.download_count) || 0 }));
@@ -246,7 +325,7 @@ export function createDownloadsStore(env) {
   }
   if (env && env.DOWNLOADS_DB) {
     try {
-      return createD1Store(env.DOWNLOADS_DB);
+      return createD1Store(env.DOWNLOADS_DB, env.VIEWS_KV || null);
     } catch (error) {
       console.warn('[downloads-store] D1 初始化失败，降级为 KV：', error.message);
     }
@@ -256,7 +335,7 @@ export function createDownloadsStore(env) {
   const statsDb = env && (env.VIEWS_DB || env.STATS_DB);
   if (statsDb) {
     try {
-      return createD1Store(statsDb);
+      return createD1Store(statsDb, env.VIEWS_KV || null);
     } catch (error) {
       console.warn('[downloads-store] 统计 D1 初始化失败，降级为 KV：', error.message);
     }
