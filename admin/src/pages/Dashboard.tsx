@@ -81,6 +81,11 @@ export function Dashboard() {
 
   const views30 = analytics?.overview.daily.map((item) => ({ label: item.date, value: item.pv })) || [];
   const downloads30 = (trend?.daily || []).map((item) => ({ label: item.date, value: item.count }));
+  // 网站访问：今日 / 本月去重访客 + 累计（每日去重人数之和），与文章阅读、下载互相独立
+  const visits: { today: number; month: number; total: number; daily?: { date: string; count: number }[] } | null =
+    analytics ? (analytics.overview as any).visits || null : null;
+  // 每日网站访问趋势（去重访客）
+  const visits30 = (visits?.daily || []).map((item) => ({ label: item.date, value: item.count }));
 
   return (
     <div className="stack">
@@ -88,6 +93,18 @@ export function Dashboard() {
         <div className="stat">
           <div className="label">文章总数</div>
           <div className="value">{posts.length}</div>
+        </div>
+        <div className="stat">
+          <div className="label">今日访问</div>
+          <div className="value">{visits ? visits.today : '—'}</div>
+        </div>
+        <div className="stat">
+          <div className="label">本月访问</div>
+          <div className="value">{visits ? visits.month : '—'}</div>
+        </div>
+        <div className="stat">
+          <div className="label">累计访问</div>
+          <div className="value">{visits ? visits.total : '—'}</div>
         </div>
         <div className="stat">
           <div className="label">今日浏览</div>
@@ -271,6 +288,26 @@ export function Dashboard() {
               </p>
             )}
           </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>每日网站访问趋势（最近 30 天，按设备去重）</h2>
+          <span className="muted">{visits ? `累计 ${visits.total} 次` : ''}</span>
+        </div>
+        <div className="card-body">
+          {visits && visits30.length > 0 ? (
+            <>
+              <Bars items={visits30} unit="访问" />
+              <div className="trend-axis">
+                <span>{visits30[0]?.label || ''}</span>
+                <span>{visits30[visits30.length - 1]?.label || ''}</span>
+              </div>
+            </>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>暂无数据</p>
+          )}
         </div>
       </div>
 

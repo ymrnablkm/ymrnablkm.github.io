@@ -19,6 +19,16 @@ import { HOT_SCHEMA, periodFor, recordPeriodView } from './hot.js';
 
 const MAX_SEEN_HASHES = 5000;
 
+// 北京时间的自然日（Asia/Shanghai），阅读去重按自然日重置
+function beijingDay(offsetDays = 0) {
+  const ts = Date.now() + 8 * 3600 * 1000 + offsetDays * 86400 * 1000;
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
+function beijingDayStartIso(day = beijingDay(0)) {
+  return new Date(`${day}T00:00:00+08:00`).toISOString();
+}
+
 // 访客标识做稳定哈希后再存储，避免原始标识出现在数据库里
 export function hashVisitor(visitorId) {
   const source = String(visitorId || '');
@@ -66,7 +76,7 @@ function isQuotaError(error) {
 // ---------- 本地内存（dev-server） ----------
 function createMemoryStore() {
   const counts = new Map();
-  const seen = new Map();
+  const seen = new Set();
 
   return {
     kind: 'memory',
@@ -81,15 +91,11 @@ function createMemoryStore() {
 
     async recordView(slug, visitorId) {
       const visitor = hashVisitor(visitorId);
-      let set = seen.get(slug);
-      if (!set) {
-        set = new Set();
-        seen.set(slug, set);
-      }
-      if (set.has(visitor)) {
+      const key = `${slug}:${visitor}:${beijingDay(0)}`;
+      if (seen.has(key)) {
         return { count: counts.get(slug) || 0, counted: false, stored: true };
       }
-      set.add(visitor);
+      seen.add(key);
       const next = (counts.get(slug) || 0) + 1;
       counts.set(slug, next);
       return { count: next, counted: true, stored: true };
@@ -130,24 +136,31 @@ function createKvStore(kv) {
   async function doRecord(slug, visitorId) {
     const key = `view:${slug}`;
     const visitor = hashVisitor(visitorId);
+    const day = beijingDay(0);
+    // 按自然日去重：同一访客同一天只计一次，第二天可以重新计数
+    const dayKey = `viewseen:${slug}:${visitor}:${day}`;
 
     const raw = await kv.get(key);
     const record = parseRecord(raw);
-    if (record.seen.includes(visitor)) {
-      return { count: record.count, counted: false, stored: true };
-    }
+
+    let seenToday = null;
     try {
-      const legacy = await kv.get(`seen:${slug}:${visitorId}`);
-      if (legacy !== null && legacy !== undefined) {
-        return { count: record.count, counted: false, stored: true };
-      }
+      seenToday = await kv.get(dayKey);
     } catch (error) {
-      /* 旧标记读取失败不影响主流程 */
+      seenToday = null;
+    }
+    if (seenToday !== null && seenToday !== undefined) {
+      return { count: record.count, counted: false, stored: true };
     }
 
     const nextCount = record.count + 1;
     try {
       await kv.put(key, serializeRecord(nextCount, [...record.seen, visitor]));
+      try {
+        await kv.put(dayKey, '1', { expirationTtl: 2 * 24 * 60 * 60 });
+      } catch (error) {
+        /* 去重标记写入失败不影响阅读数统计 */
+      }
       return { count: nextCount, counted: true, stored: true };
     } catch (error) {
       if (isQuotaError(error)) {
@@ -198,6 +211,15 @@ export const D1_SCHEMA = [
      PRIMARY KEY (slug, visitor)
    )`,
   `CREATE INDEX IF NOT EXISTS idx_view_seen_slug ON view_seen (slug)`,
+  // 按自然日去重表：同一访客同一天只计一次，第二天重新计数（历史 view_seen 只保留原样，不做迁移）
+  `CREATE TABLE IF NOT EXISTS view_day_seen (
+     slug TEXT NOT NULL,
+     visitor TEXT NOT NULL,
+     day TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (slug, visitor, day)
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_view_day_seen_slug ON view_day_seen (slug, day)`,
 ];
 
 function createD1Store(db, legacyKv) {
@@ -297,16 +319,26 @@ function createD1Store(db, legacyKv) {
       await ensureSchema();
       const visitor = hashVisitor(visitorId);
       const now = new Date().toISOString();
+      const day = beijingDay(0);
 
-      // 唯一约束去重：并发时只有一个请求能插入成功
+      // 自然日去重：主键 (slug, visitor, day)，并发时只有一个请求能插入成功
       const hit = await db
-        .prepare('INSERT OR IGNORE INTO view_seen (slug, visitor, created_at) VALUES (?, ?, ?)')
-        .bind(slug, visitor, now)
+        .prepare('INSERT OR IGNORE INTO view_day_seen (slug, visitor, day, created_at) VALUES (?, ?, ?, ?)')
+        .bind(slug, visitor, day, now)
         .run();
-      const changed = Number(hit && hit.meta && hit.meta.changes) || 0;
+      let changed = Number(hit && hit.meta && hit.meta.changes) || 0;
+
+      // 切换当天的兼容保护：旧表 view_seen 里今天已经计过数的访客，不再重复计入
+      if (changed) {
+        const legacyToday = await db
+          .prepare('SELECT 1 AS hit FROM view_seen WHERE slug = ? AND visitor = ? AND created_at >= ?')
+          .bind(slug, visitor, beijingDayStartIso(day))
+          .first();
+        if (legacyToday) changed = 0;
+      }
 
       if (!changed) {
-        // 同一访客此前已计过总数，但新周期仍需计入本期阅读量
+        // 今天已计过：仍然保证本期（30 天榜）阅读记录存在
         try {
           await recordPeriodView(db, { slug, visitor, periodStart: periodFor(new Date()).start, createdAt: now });
         } catch (error) {
@@ -340,11 +372,11 @@ function createD1Store(db, legacyKv) {
 
         return { count: Number(row && row.views) || 1, counted: true, stored: true };
       } catch (error) {
-        // 自增失败时撤销去重标记，保证下次访问还能补记，不会永久漏计
+        // 自增失败时撤销当日去重标记，保证下次访问还能补记，不会漏计
         try {
           await db
-            .prepare('DELETE FROM view_seen WHERE slug = ? AND visitor = ?')
-            .bind(slug, visitor)
+            .prepare('DELETE FROM view_day_seen WHERE slug = ? AND visitor = ? AND day = ?')
+            .bind(slug, visitor, day)
             .run();
         } catch (inner) {
           /* 撤销失败时保留现状即可 */

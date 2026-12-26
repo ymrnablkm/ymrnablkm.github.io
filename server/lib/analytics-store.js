@@ -78,6 +78,11 @@ const D1_SCHEMA = [
      visitor TEXT NOT NULL,
      PRIMARY KEY (date, visitor)
    )`,
+  `CREATE TABLE IF NOT EXISTS stat_meta (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`,
 ];
 
 function createD1Daily(db) {
@@ -106,27 +111,29 @@ function createD1Daily(db) {
         .bind(today, visitor)
         .run();
 
+      // uv 用独立去重表回填，并写回 stat_days（今日访问/本月访问/累计访问都依赖这个值）
+      const uvRow = await db
+        .prepare('SELECT COUNT(*) AS uv FROM stat_day_visitors WHERE date = ?')
+        .bind(today)
+        .first();
+      const uv = Number(uvRow && uvRow.uv) || 0;
+
       const row = await db
         .prepare(
           `INSERT INTO stat_days (date, pv, uv, mobile, desktop, updated_at)
-           VALUES (?, 1, 0, ?, ?, ?)
+           VALUES (?, 1, ?, ?, ?, ?)
            ON CONFLICT(date) DO UPDATE SET
              pv = pv + 1,
+             uv = MAX(uv, ?),
              mobile = mobile + ?,
              desktop = desktop + ?,
              updated_at = excluded.updated_at
            RETURNING pv, uv`
         )
-        .bind(today, isMobile ? 1 : 0, isMobile ? 0 : 1, now, isMobile ? 1 : 0, isMobile ? 0 : 1)
+        .bind(today, uv, isMobile ? 1 : 0, isMobile ? 0 : 1, now, uv, isMobile ? 1 : 0, isMobile ? 0 : 1)
         .first();
 
-      // uv 用独立表的去重访客数回填
-      const uvRow = await db
-        .prepare('SELECT COUNT(*) AS uv FROM stat_day_visitors WHERE date = ?')
-        .bind(today)
-        .first();
-
-      return { pv: Number(row && row.pv) || 1, uv: Number(uvRow && uvRow.uv) || 0 };
+      return { pv: Number(row && row.pv) || 1, uv: Number(row && row.uv) || uv };
     },
 
     async getDays(minDate) {
@@ -145,6 +152,50 @@ function createD1Daily(db) {
         });
       }
       return map;
+    },
+
+    // 当月去重访客列表（用于与 KV 历史做合并去重）
+    async listMonthVisitors(monthStart) {
+      await ensureSchema();
+      const result = await db
+        .prepare('SELECT DISTINCT visitor FROM stat_day_visitors WHERE date >= ? LIMIT 20000')
+        .bind(monthStart)
+        .all();
+      return ((result && result.results) || []).map((row) => String(row.visitor));
+    },
+
+    // 当月去重访客数（同一设备/浏览器一个月内只计一次）
+    async getMonthVisitors(monthStart) {
+      await ensureSchema();
+      const row = await db
+        .prepare('SELECT COUNT(DISTINCT visitor) AS uv FROM stat_day_visitors WHERE date >= ?')
+        .bind(monthStart)
+        .first();
+      return Number(row && row.uv) || 0;
+    },
+
+    // 全部历史的每日去重访问人数之和
+    async getTotalUv() {
+      await ensureSchema();
+      const row = await db.prepare('SELECT COALESCE(SUM(uv), 0) AS total FROM stat_days').first();
+      return Number(row && row.total) || 0;
+    },
+
+    async getMeta(key) {
+      await ensureSchema();
+      const row = await db.prepare('SELECT value FROM stat_meta WHERE key = ?').bind(key).first();
+      return row ? String(row.value) : null;
+    },
+
+    async setMeta(key, value) {
+      await ensureSchema();
+      await db
+        .prepare(
+          `INSERT INTO stat_meta (key, value, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+        )
+        .bind(key, String(value), new Date().toISOString())
+        .run();
     },
   };
 }
@@ -214,6 +265,61 @@ function buildStore({ kvBackend, db, kind }) {
       const daily = all.slice(all.length - range);
       const sum = (list, key) => list.reduce((acc, item) => acc + (item[key] || 0), 0);
 
+      // ---------- 网站访问（设备/浏览器去重） ----------
+      // 今日 = 当日去重访客；本月 = 当月去重访客（同月多次访问只计一次）；累计 = 每日去重访问人数之和
+      const todayDate = dates[dates.length - 1];
+      const monthStart = `${todayDate.slice(0, 7)}-01`;
+      const monthHashes = new Set();
+      for (let i = 0; i < dates.length; i++) {
+        if (dates[i] < monthStart) continue;
+        // D1 有数据的日期不用 KV 的哈希，避免同一天重复
+        const d1Day = d1Map.get(dates[i]);
+        if (d1Day && d1Day.uv > 0) continue;
+        for (const hash of parseDay(kvRaws[i]).v) monthHashes.add(hash);
+      }
+
+      let totalVisits = 0;
+      let legacyBase = 0;
+      if (db) {
+        try {
+          const d1 = createD1Daily(db);
+          const [d1Total, monthList, cachedBase] = await Promise.all([
+            d1.getTotalUv(),
+            d1.listMonthVisitors(monthStart),
+            d1.getMeta('legacy_uv_base'),
+          ]);
+          for (const hash of monthList) monthHashes.add(hash);
+
+          // D1 上线前的 KV 历史每日去重人数只累加一次并冻结，保证累计访问不会因窗口滑动而减少
+          let base = Number(cachedBase) || 0;
+          if (cachedBase === null || cachedBase === undefined || cachedBase === '') {
+            const firstD1Date = [...d1Map.keys()].sort()[0] || todayDate;
+            base = 0;
+            for (let i = 0; i < dates.length; i++) {
+              if (dates[i] >= firstD1Date) break;
+              base += parseDay(kvRaws[i]).uv;
+            }
+            await d1.setMeta('legacy_uv_base', base).catch(() => {});
+          }
+          legacyBase = base;
+
+          // D1 没有、但 KV 有记录的日期（部署衔接期）补进累计
+          let kvOnlyUv = 0;
+          for (let i = 0; i < dates.length; i++) {
+            const d1Day = d1Map.get(dates[i]);
+            if (!d1Day || d1Day.uv === 0) kvOnlyUv += parseDay(kvRaws[i]).uv;
+          }
+          totalVisits = d1Total + base + kvOnlyUv;
+        } catch (error) {
+          console.warn('[analytics] 访问量查询失败，退回按日汇总：', error && error.message);
+          totalVisits = sum(all, 'uv');
+        }
+      } else {
+        totalVisits = sum(all, 'uv');
+      }
+
+      const todayUv = daily[daily.length - 1]?.uv || 0;
+
       // 兼容旧累计键：取按日累加与旧累计值中的较大者，确保历史数据不减少
       const [legacyPvRaw, legacyUvRaw] = await Promise.all([
         kvBackend ? kvBackend.get('stat:pvtotal') : Promise.resolve(null),
@@ -240,6 +346,14 @@ function buildStore({ kvBackend, db, kind }) {
         last7: { pv: sum(all.slice(-7), 'pv'), uv: sum(all.slice(-7), 'uv') },
         last30: { pv: sum(all.slice(-30), 'pv'), uv: sum(all.slice(-30), 'uv') },
         devices: { mobile: sum(all, 'm'), desktop: sum(all, 'd') },
+        // 网站整体访问：与文章阅读、下载三套口径互相独立
+        visits: {
+          today: todayUv,
+          month: monthHashes.size,
+          total: Math.max(totalVisits, sum(all, 'uv')),
+          legacyBase,
+          daily: daily.map((item) => ({ date: item.date, count: item.uv })),
+        },
       };
     },
   };

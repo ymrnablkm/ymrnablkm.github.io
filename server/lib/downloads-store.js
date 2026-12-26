@@ -24,7 +24,26 @@ export const D1_SCHEMA = [
      PRIMARY KEY (slug, visitor_id)
    )`,
   `CREATE INDEX IF NOT EXISTS idx_download_hits_slug ON download_hits (slug)`,
+  // 按自然日去重：同一访客同一天对同一篇只计一次，第二天可以重新计数
+  `CREATE TABLE IF NOT EXISTS download_hits_daily (
+     slug TEXT NOT NULL,
+     visitor_id TEXT NOT NULL,
+     day TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (slug, visitor_id, day)
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_download_hits_daily ON download_hits_daily (slug, day)`,
 ];
+
+// 北京时间自然日
+function beijingDay(offsetDays = 0) {
+  const ts = Date.now() + 8 * 3600 * 1000 + offsetDays * 86400 * 1000;
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
+function beijingDayStartIso(day = beijingDay(0)) {
+  return new Date(`${day}T00:00:00+08:00`).toISOString();
+}
 
 // ---------- 本地内存实现（dev-server 使用） ----------
 function createMemoryStore() {
@@ -35,7 +54,7 @@ function createMemoryStore() {
     kind: 'memory',
 
     async recordHit(slug, visitorId) {
-      const hitKey = `${slug}:${visitorId}`;
+      const hitKey = `${slug}:${visitorId}:${beijingDay(0)}`;
       if (hits.has(hitKey)) {
         return { counted: false, count: counts.get(slug) || 0 };
       }
@@ -78,13 +97,23 @@ function createD1Store(db) {
     async recordHit(slug, visitorId) {
       await ensureSchema();
       const now = new Date().toISOString();
+      const day = beijingDay(0);
 
-      // 唯一约束去重：只有真正插入成功的一次才计数
+      // 按自然日唯一约束去重：只有真正插入成功的一次才计数
       const hit = await db
-        .prepare('INSERT OR IGNORE INTO download_hits (slug, visitor_id, created_at) VALUES (?, ?, ?)')
-        .bind(slug, visitorId, now)
+        .prepare('INSERT OR IGNORE INTO download_hits_daily (slug, visitor_id, day, created_at) VALUES (?, ?, ?, ?)')
+        .bind(slug, visitorId, day, now)
         .run();
-      const changed = Number(hit && hit.meta && hit.meta.changes) || 0;
+      let changed = Number(hit && hit.meta && hit.meta.changes) || 0;
+
+      // 切换当天的兼容保护：旧表 download_hits 里今天已经计过的访客不重复计入
+      if (changed) {
+        const legacyToday = await db
+          .prepare('SELECT 1 AS hit FROM download_hits WHERE slug = ? AND visitor_id = ? AND created_at >= ?')
+          .bind(slug, visitorId, beijingDayStartIso(day))
+          .first();
+        if (legacyToday) changed = 0;
+      }
 
       if (!changed) {
         const row = await db
@@ -115,21 +144,25 @@ function createD1Store(db) {
       return rows.map((row) => ({ slug: row.slug, count: Number(row.download_count) || 0 }));
     },
 
-    // 按日下载趋势：直接来自 download_hits 的真实点击记录
+    // 按日下载趋势：新旧两张点击表按「命中日期」合并，历史记录不清空
     // 日期按北京时间（UTC+8）归档，与阅读趋势的「自然日」口径保持一致
     async getDailyCounts(days = 30) {
       await ensureSchema();
       const span = Math.min(Math.max(Number(days) || 30, 7), 90);
-      const since = new Date(Date.now() - (span + 1) * 24 * 60 * 60 * 1000).toISOString();
+      const sinceDay = beijingDay(-(span + 1));
+      const since = new Date(Date.now() - (span + 2) * 24 * 60 * 60 * 1000).toISOString();
       const result = await db
         .prepare(
-          `SELECT date(created_at, '+8 hours') AS date, COUNT(*) AS count
-           FROM download_hits
-           WHERE created_at >= ?
+          `SELECT date, SUM(count) AS count FROM (
+             SELECT day AS date, COUNT(*) AS count FROM download_hits_daily WHERE day >= ? GROUP BY day
+             UNION ALL
+             SELECT date(created_at, '+8 hours') AS date, COUNT(*) AS count
+             FROM download_hits WHERE created_at >= ? GROUP BY 1
+           )
            GROUP BY date
            ORDER BY date`
         )
-        .bind(since)
+        .bind(sinceDay, since)
         .all();
       return ((result && result.results) || []).map((row) => ({
         date: row.date,
@@ -145,7 +178,7 @@ function createKvStore(kv) {
     kind: 'kv',
 
     async recordHit(slug, visitorId) {
-      const seenKey = `dlseen:${slug}:${visitorId}`;
+      const seenKey = `dlseen:${slug}:${visitorId}:${beijingDay(0)}`;
       const countKey = `download:${slug}`;
 
       const already = await kv.get(seenKey);
@@ -154,7 +187,7 @@ function createKvStore(kv) {
         return { counted: false, count: val ? parseInt(val, 10) || 0 : 0 };
       }
 
-      await kv.put(seenKey, '1', { expirationTtl: SEEN_TTL });
+      await kv.put(seenKey, '1', { expirationTtl: 2 * 24 * 60 * 60 });
 
       // CAS 自增，尽量降低并发多计的可能
       for (let attempt = 0; attempt < 3; attempt++) {

@@ -893,7 +893,18 @@ export async function handleApi(request, env, store) {
         // 访客标识优先级：Cookie → 请求体（浏览器 localStorage）→ 新生成
         // GitHub Pages 跨域调用时第三方 Cookie 可能被浏览器拦截，因此必须支持请求体回退，
         // 否则每次请求都会生成新标识，导致重复计数。
-        const cookieName = 'ay_visitor_id';
+        // 过滤明显的搜索引擎爬虫与自动化请求，避免虚增统计
+      const ua = (request.headers.get('user-agent') || '').toLowerCase();
+      if (
+        !ua ||
+        /bot|crawler|spider|crawl|slurp|bingpreview|headless|phantom|python-requests|curl\/|wget|go-http-client|node-fetch|axios|monitor|uptime|pingdom|scrapy/.test(
+          ua
+        )
+      ) {
+        return json({ ok: true }, 200, corsHeaders);
+      }
+
+      const cookieName = 'ay_visitor_id';
         let visitorId = getCookie(request, cookieName) || '';
         const body = await readJson(request);
         const bodyVisitor = body && typeof body.visitor === 'string' ? body.visitor : '';
@@ -1056,6 +1067,17 @@ export async function handleApi(request, env, store) {
         return json({ ok: false, error: '文章不存在或没有可用的下载地址' }, 404, corsHeaders);
       }
 
+      // 过滤明显的搜索引擎爬虫与自动化请求，避免虚增统计
+      const ua = (request.headers.get('user-agent') || '').toLowerCase();
+      if (
+        !ua ||
+        /bot|crawler|spider|crawl|slurp|bingpreview|headless|phantom|python-requests|curl\/|wget|go-http-client|node-fetch|axios|monitor|uptime|pingdom|scrapy/.test(
+          ua
+        )
+      ) {
+        return json({ ok: true }, 200, corsHeaders);
+      }
+
       const cookieName = 'ay_visitor_id';
       let visitorId = getCookie(request, cookieName) || '';
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(visitorId)) visitorId = '';
@@ -1094,6 +1116,17 @@ export async function handleApi(request, env, store) {
       const origin = request.headers.get('origin') || '';
       if (origin && !corsHeaders['Access-Control-Allow-Origin']) {
         return json({ ok: false, error: '请求来源不合法，已拒绝。' }, 403, corsHeaders);
+      }
+
+      // 过滤明显的搜索引擎爬虫与自动化请求，避免虚增统计
+      const ua = (request.headers.get('user-agent') || '').toLowerCase();
+      if (
+        !ua ||
+        /bot|crawler|spider|crawl|slurp|bingpreview|headless|phantom|python-requests|curl\/|wget|go-http-client|node-fetch|axios|monitor|uptime|pingdom|scrapy/.test(
+          ua
+        )
+      ) {
+        return json({ ok: true }, 200, corsHeaders);
       }
 
       const cookieName = 'ay_visitor_id';
