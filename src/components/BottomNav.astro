@@ -33,6 +33,25 @@ const announcementIds = announcements.map((item) => item.id).join(',');
     <span class="bottom-nav-label">分类</span>
   </a>
 
+  <a href="/search" class="bottom-nav-item" data-nav-target="search">
+    <span class="bottom-nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="6.4" />
+        <path d="m16 16 4 4" />
+      </svg>
+    </span>
+    <span class="bottom-nav-label">搜索</span>
+  </a>
+
+  <a href="/me/favorites" class="bottom-nav-item" data-nav-target="favorites">
+    <span class="bottom-nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 4.6h10a1 1 0 0 1 1 1V20l-6-3.4L6 20V5.6a1 1 0 0 1 1-1Z" />
+      </svg>
+    </span>
+    <span class="bottom-nav-label">收藏</span>
+  </a>
+
   <a href="/me" class="bottom-nav-item" data-nav-target="me">
     <span class="bottom-nav-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -60,17 +79,26 @@ const announcementIds = announcements.map((item) => item.id).join(',');
 
     var current = normalize(location.pathname);
     var target = 'home';
-    // 「我的」子页面：个人中心、收藏、历史、网站公告、关于本站
-    if (
+
+    if (current === '/search') {
+      target = 'search';
+    } else if (current === '/me/favorites') {
+      target = 'favorites';
+    } else if (
       current === '/me' ||
-      current.indexOf('/me/') === 0 ||
-      current === '/announcements' ||
-      current.indexOf('/announcements/') === 0 ||
+      current === '/me/history' ||
+      current.indexOf('/announcements') === 0 ||
       current === '/about'
     ) {
       target = 'me';
     } else if (current === '/categories' || current.indexOf('/category/') === 0) {
       target = 'categories';
+    } else if (
+      current === '/' ||
+      current.indexOf('/posts') === 0 ||
+      current.indexOf('/tag/') === 0
+    ) {
+      target = 'home';
     }
 
     nav.querySelectorAll('[data-nav-target]').forEach(function (link) {
@@ -107,19 +135,26 @@ const announcementIds = announcements.map((item) => item.id).join(',');
   .bottom-nav {
     position: fixed;
     left: 50%;
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     z-index: 45;
     transform: translateX(-50%);
     display: flex;
     align-items: stretch;
-    gap: 4px;
-    padding: 7px;
+    gap: 2px;
+    width: min(440px, calc(100vw - 24px));
+    padding: 6px;
     border-radius: 999px;
-    border: 1px solid var(--mono-border);
-    background: rgba(255, 255, 255, 0.92);
-    box-shadow: 0 10px 30px rgba(17, 17, 17, 0.12);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(18, 18, 18, 0.72);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .bottom-nav {
+      background: #161616;
+    }
   }
 
   .bottom-nav-item {
@@ -129,12 +164,13 @@ const announcementIds = announcements.map((item) => item.id).join(',');
     align-items: center;
     justify-content: center;
     gap: 2px;
-    width: 72px;
-    padding: 7px 10px 5px;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 7px 4px 5px;
     border-radius: 999px;
-    color: var(--mono-text-secondary);
+    color: #8d8d8d;
     text-decoration: none;
-    transition: background-color 0.22s ease, color 0.22s ease, transform 0.22s ease;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.18s ease;
   }
 
   .bottom-nav-item:active {
@@ -144,8 +180,8 @@ const announcementIds = announcements.map((item) => item.id).join(',');
   .bottom-nav-icon {
     position: relative;
     display: flex;
-    width: 21px;
-    height: 21px;
+    width: 20px;
+    height: 20px;
   }
 
   .bottom-nav-icon svg {
@@ -154,14 +190,15 @@ const announcementIds = announcements.map((item) => item.id).join(',');
   }
 
   .bottom-nav-label {
-    font-size: 11px;
-    line-height: 1.2;
+    font-size: 10.5px;
+    line-height: 1.25;
     letter-spacing: 0.02em;
+    white-space: nowrap;
   }
 
   .bottom-nav-item.is-active {
-    background: var(--mono-ink);
-    color: #ffffff;
+    background: rgba(255, 255, 255, 0.96);
+    color: #0b0b0b;
   }
 
   .bottom-nav-dot {
@@ -172,37 +209,23 @@ const announcementIds = announcements.map((item) => item.id).join(',');
     height: 7px;
     border-radius: 999px;
     background: #f53f3f;
-    box-shadow: 0 0 0 2px #ffffff;
-  }
-
-  :global(.dark) .bottom-nav {
-    background: rgba(20, 20, 20, 0.92);
-    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
-  }
-
-  :global(.dark) .bottom-nav-item {
-    color: var(--mono-text-secondary);
-  }
-
-  :global(.dark) .bottom-nav-item.is-active {
-    background: #f2f2f2;
-    color: #0b0b0b;
-  }
-
-  :global(.dark) .bottom-nav-dot {
     box-shadow: 0 0 0 2px #141414;
   }
 
   @media (min-width: 768px) {
     .bottom-nav {
-      bottom: 22px;
-      gap: 6px;
-      padding: 8px;
+      bottom: 20px;
+      width: 460px;
+      gap: 4px;
+      padding: 7px;
     }
 
     .bottom-nav-item {
-      width: 86px;
-      padding: 8px 14px 6px;
+      padding: 8px 6px 6px;
+    }
+
+    .bottom-nav-label {
+      font-size: 11px;
     }
   }
 
@@ -212,7 +235,7 @@ const announcementIds = announcements.map((item) => item.id).join(',');
 
   @media (min-width: 768px) {
     .bottom-nav-spacer {
-      height: 96px;
+      height: 94px;
     }
   }
 </style>

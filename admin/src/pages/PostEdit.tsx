@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatDate } from '../api';
 import { useData } from '../context';
 import type { Post, Resource } from '../types';
 import { MediaPicker } from '../components/MediaPicker';
 import { RichEditor, markdownToHtml } from '../components/RichEditor';
 import { navigate, useConfirm, useToast } from '../components/ui';
+import { uploadImage } from '../lib/upload';
 
 const STATUS_LABELS: Record<Post['status'], string> = {
   normal: '正常',
@@ -66,6 +67,57 @@ function emptyPost(): Post {
   };
 }
 
+/* ---------------- 待上传图片（本地预览 → 保存时统一上传） ---------------- */
+type PendingImage = {
+  id: string;
+  file: File;
+  /** blob: 临时预览地址，只存在于当前页面内存中 */
+  preview: string;
+  status: 'waiting' | 'uploading' | 'done' | 'error';
+  url: string;
+  error: string;
+};
+
+const PENDING_LABELS: Record<PendingImage['status'], string> = {
+  waiting: '等待上传',
+  uploading: '上传中…',
+  done: '已上传',
+  error: '上传失败',
+};
+
+const BLOB_REF = /blob:[^\s"'()<>]+/g;
+
+function collectBlobRefs(draft: Post): string[] {
+  const found = new Set<string>();
+  const scan = (text: string) => {
+    (text.match(BLOB_REF) || []).forEach((ref) => found.add(ref));
+  };
+  scan(draft.cover || '');
+  scan(draft.body || '');
+  return Array.from(found);
+}
+
+function isUsedByPost(draft: Post, preview: string) {
+  return draft.cover === preview || (draft.body || '').includes(preview);
+}
+
+/** 把临时地址替换为正式地址（就地修改传入的草稿副本） */
+function applyUploadedUrl(draft: Post, preview: string, url: string) {
+  if (draft.cover === preview) draft.cover = url;
+  if (draft.body && draft.body.includes(preview)) draft.body = draft.body.split(preview).join(url);
+}
+
+/** 从正文里彻底移除某张图片的引用（Markdown 与内联 HTML 两种写法） */
+function stripImageRef(text: string, src: string) {
+  const escaped = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text
+    .replace(new RegExp(`!\\[[^\\]]*\\]\\(\\s*${escaped}[^)]*\\)`, 'g'), '')
+    .replace(new RegExp(`<img[^>]*src=["']${escaped}["'][^>]*>`, 'gi'), '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export function PostEdit({ slug }: { slug: string }) {
   const { data } = useData();
   const isNew = slug === 'new';
@@ -107,6 +159,12 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   const [autoSavedAt, setAutoSavedAt] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState('');
   const [backup, setBackup] = useState<Post | null>(null);
+  const [pending, setPending] = useState<PendingImage[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
+  const pendingRef = useRef<PendingImage[]>([]);
+  pendingRef.current = pending;
+  const coverFileRef = useRef<HTMLInputElement | null>(null);
   const scheduledFuture = Boolean(post.scheduledAt) && beijingTime(post.scheduledAt) > Date.now();
   const initialSnapshot = useRef(JSON.stringify(original || emptyPost()));
   const dirty = JSON.stringify(post) !== initialSnapshot.current;
@@ -156,7 +214,121 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
     });
   };
 
+  /* ---------- 待上传图片 ---------- */
+  // 页面关闭时释放本地预览，避免内存泄漏
+  useEffect(
+    () => () => {
+      pendingRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
+    },
+    []
+  );
+
+  const addLocalImages = (files: File[]) => {
+    const created: PendingImage[] = files.map((file) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      preview: URL.createObjectURL(file),
+      status: 'waiting',
+      url: '',
+      error: '',
+    }));
+    setPending((prev) => [...prev, ...created]);
+    return created.map((item) => item.preview);
+  };
+
+  const patchPending = (id: string, changes: Partial<PendingImage>) =>
+    setPending((prev) => prev.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+
+  // 上传单张：成功后立即把正文/封面里的临时地址替换为正式地址
+  const uploadOne = async (item: PendingImage, draft: Post) => {
+    patchPending(item.id, { status: 'uploading', error: '' });
+    try {
+      const result = await uploadImage(item.file);
+      patchPending(item.id, { status: 'done', url: result.url, error: '' });
+      applyUploadedUrl(draft, item.preview, result.url);
+      setPost((prev) => {
+        const next = { ...prev };
+        applyUploadedUrl(next, item.preview, result.url);
+        return next;
+      });
+      return true;
+    } catch (err: any) {
+      patchPending(item.id, { status: 'error', error: err?.message || '上传失败' });
+      return false;
+    }
+  };
+
+  // 并发上传（最多 3 张），返回失败的文件名
+  const uploadAll = async (draft: Post, items: PendingImage[]) => {
+    if (items.length === 0) return [] as string[];
+    const queue = [...items];
+    const failures: string[] = [];
+    let done = 0;
+    setUploading(true);
+    setUploadProgress({ done: 0, total: items.length });
+    const worker = async () => {
+      for (;;) {
+        const item = queue.shift();
+        if (!item) return;
+        const ok = await uploadOne(item, draft);
+        done += 1;
+        setUploadProgress({ done, total: items.length });
+        if (!ok) failures.push(item.file.name);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, items.length) }, () => worker()));
+    setUploading(false);
+    return failures;
+  };
+
+  const retryPending = async (id: string) => {
+    const item = pending.find((entry) => entry.id === id);
+    if (!item || uploading) return;
+    const draft = { ...post };
+    const ok = await uploadOne(item, draft);
+    if (ok) toast('图片已上传并替换为正式地址', 'success');
+    else toast('这张图片仍然上传失败，可以稍后再试', 'error');
+  };
+
+  const removePending = (id: string) => {
+    const item = pending.find((entry) => entry.id === id);
+    if (!item || uploading) return;
+    URL.revokeObjectURL(item.preview);
+    setPending((prev) => prev.filter((entry) => entry.id !== id));
+    setPost((prev) => ({
+      ...prev,
+      cover: prev.cover === item.preview ? '' : prev.cover,
+      body: stripImageRef(prev.body || '', item.preview),
+    }));
+  };
+
+  // 恢复本机草稿后，旧的 blob: 预览已失效，且没有对应文件可上传
+  const staleBlobs = useMemo(() => {
+    const previews = new Set(pending.map((item) => item.preview));
+    return collectBlobRefs(post).filter((ref) => !previews.has(ref));
+  }, [post, pending]);
+
+  const removeStaleBlobs = () => {
+    if (staleBlobs.length === 0) return;
+    setPost((prev) => {
+      let body = prev.body || '';
+      let cover = prev.cover;
+      staleBlobs.forEach((ref) => {
+        body = stripImageRef(body, ref);
+        if (cover === ref) cover = '';
+      });
+      return { ...prev, body, cover };
+    });
+    toast('已移除失效的临时图片，请重新插入这些图片', 'info');
+  };
+
+  const clearPending = () => {
+    pendingRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
+    setPending([]);
+  };
+
   const save = async (publish?: boolean) => {
+    if (saving || uploading) return;
     if (!post.title.trim()) {
       setError('请先填写文章标题。');
       toast('请先填写文章标题', 'error');
@@ -167,11 +339,26 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
       toast('正文内容太短，无法发布', 'error');
       return;
     }
+    // 发布前检查：只做提醒，不改动用户填写的内容
     if (publish) {
       const warnings: string[] = [];
       if (!post.category) warnings.push('还没有选择分类');
-      const downloadCount = post.resources.filter((item) => item.visible && item.url.trim()).length;
+      else if (!data.categories.some((item) => item.slug === post.category || item.id === post.category)) {
+        warnings.push('当前分类在分类管理中已不存在，请重新选择');
+      }
+      if (!post.cover.trim()) warnings.push('还没有封面图片');
+      if (post.description.trim().length > 200) warnings.push('文章简介超过 200 字，列表和搜索摘要里可能被截断');
+      if (post.description.includes('\n')) warnings.push('文章简介里有换行，前台列表会压成一行显示');
+      const visibleResources = post.resources.filter((item) => item.visible);
+      const downloadCount = visibleResources.filter((item) => item.url.trim()).length;
       if (downloadCount === 0) warnings.push('资源下载信息中还没有可用的下载地址');
+      visibleResources.forEach((item, index) => {
+        const url = item.url.trim();
+        if (url && !/^https?:\/\//i.test(url)) warnings.push(`第 ${index + 1} 个下载地址不是完整的 http(s) 链接：${url}`);
+        if (/网盘|盘/.test(item.channel) && !item.code.trim() && !item.password.trim()) {
+          warnings.push(`第 ${index + 1} 个网盘资源还没有填写提取码或解压密码`);
+        }
+      });
       if (warnings.length > 0) {
         const ok = await confirm({
           title: '发布前检查',
@@ -181,12 +368,39 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
         if (!ok) return;
       }
     }
+
     const nextPost = { ...post, draft: publish === undefined ? post.draft : !publish };
     // 手动发布时清除定时时间，避免定时任务重复处理
     if (publish) {
       nextPost.scheduledAt = '';
       nextPost.offline = false;
     }
+
+    // 先统一上传本次插入的本地图片；失败则整体中止，绝不把 blob: 写进文章
+    const usedPending = pending.filter((item) => item.status !== 'done' && isUsedByPost(nextPost, item.preview));
+    const unusedPending = pending.filter((item) => item.status !== 'done' && !isUsedByPost(nextPost, item.preview));
+    if (unusedPending.length > 0) {
+      unusedPending.forEach((item) => URL.revokeObjectURL(item.preview));
+      setPending((prev) => prev.filter((item) => !unusedPending.some((drop) => drop.id === item.id)));
+    }
+    if (usedPending.length > 0) {
+      toast(`正在上传 ${usedPending.length} 张图片…`, 'info');
+      const failures = await uploadAll(nextPost, usedPending);
+      if (failures.length > 0) {
+        setError(
+          `有 ${failures.length} 张图片上传失败：${failures.join('、')}。编辑内容已保留，请在「待上传图片」里单独重试或删除后再保存。`
+        );
+        toast('图片上传失败，本次未提交文章', 'error');
+        return;
+      }
+    }
+    const blobRefs = collectBlobRefs(nextPost);
+    if (blobRefs.length > 0) {
+      setError(`还有 ${blobRefs.length} 处临时图片地址（blob:）没有上传完成，已阻止提交。请补齐图片或移除后再试。`);
+      toast('存在临时图片地址，已阻止保存', 'error');
+      return;
+    }
+
     setSaving(true);
     setError('');
     try {
@@ -197,6 +411,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+        clearPending();
         toast('文章已创建并同步到 GitHub', 'success');
         await refresh();
         navigate(`/posts/${result.slug}`);
@@ -207,6 +422,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+        clearPending();
         toast('已保存并同步到 GitHub', 'success');
         await refresh();
         if (result.slug !== slug) navigate(`/posts/${result.slug}`);
@@ -284,7 +500,12 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
       {backup && (
         <div className="alert">
           <div className="row-between">
-            <span>发现上次未保存的本地草稿（自动保存于本机）。</span>
+            <span>
+              发现上次未保存的本地草稿（自动保存于本机）。
+              {collectBlobRefs(backup).length > 0
+                ? `其中 ${collectBlobRefs(backup).length} 处是当时还没上传的临时图片，恢复后需要重新选择。`
+                : ''}
+            </span>
             <div className="row">
               <button
                 className="btn btn-sm btn-primary"
@@ -312,19 +533,93 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
       {error && <div className="alert error">{error}</div>}
 
+      {(pending.length > 0 || staleBlobs.length > 0) && (
+        <div className="card">
+          <div className="card-head">
+            <h2>待上传图片（{pending.filter((item) => item.status !== 'done').length}）</h2>
+            {uploading && (
+              <span className="badge orange">
+                上传中 {uploadProgress.done}/{uploadProgress.total}…
+              </span>
+            )}
+            <span className="muted">已插入正文或封面，保存/发布时自动上传并替换为正式地址</span>
+          </div>
+          <div className="card-body stack">
+            {uploading && (
+              <div className="pending-progress">
+                <span
+                  style={{
+                    width: `${uploadProgress.total ? Math.round((uploadProgress.done / uploadProgress.total) * 100) : 0}%`,
+                  }}
+                />
+              </div>
+            )}
+            {staleBlobs.length > 0 && (
+              <div className="alert error">
+                <div className="row-between">
+                  <span>
+                    有 {staleBlobs.length} 处临时图片已经失效（常见于恢复本机草稿）。请重新选择这些图片，或移除后继续编辑。
+                  </span>
+                  <button className="btn btn-sm" onClick={removeStaleBlobs}>
+                    移除失效图片
+                  </button>
+                </div>
+              </div>
+            )}
+            {pending.length > 0 && (
+              <div className="media-grid">
+                {pending.map((item) => (
+                  <div className={`media-card pending-card is-${item.status}`} key={item.id}>
+                    <div className="thumb">
+                      <img src={item.preview} alt={item.file.name} />
+                    </div>
+                    <div className="meta">
+                      <span className="name">{item.file.name}</span>
+                      <span>{PENDING_LABELS[item.status]}</span>
+                    </div>
+                    {item.status === 'error' && <p className="pending-error">{item.error}</p>}
+                    <div className="pending-actions">
+                      {item.status === 'error' ? (
+                        <button className="btn btn-sm" onClick={() => retryPending(item.id)} disabled={uploading}>
+                          重试
+                        </button>
+                      ) : (
+                        <span className="muted">
+                          {item.status === 'done' ? '已替换为正式地址' : '保存时自动上传'}
+                        </span>
+                      )}
+                      <button className="btn btn-sm btn-danger" onClick={() => removePending(item.id)} disabled={uploading}>
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <div className="card-head">
           <h2>{isNew ? '新建文章' : '编辑文章'}</h2>
           <span className={`badge ${post.offline ? 'gray' : post.draft ? (scheduledFuture ? 'orange' : 'gray') : 'green'}`}>
             {post.offline ? '已下架' : post.draft ? (scheduledFuture ? '定时发布' : '草稿') : '已发布'}
           </span>
-          {saving ? (
+          {uploading ? (
+            <span className="badge orange">
+              正在上传图片 {uploadProgress.done}/{uploadProgress.total}…
+            </span>
+          ) : saving ? (
             <span className="badge orange">正在保存到 GitHub…</span>
           ) : dirty ? (
             <>
               <span className="badge orange">有未保存修改</span>
               {autoSavedAt && (
-                <span className="muted">本机草稿已保存（仅本机，未同步 GitHub）：{autoSavedAt}</span>
+                <span className="muted">
+                  本机草稿已保存（仅本机，未同步 GitHub）：{autoSavedAt}
+                  {pending.length > 0 ? `，含 ${pending.length} 张待上传图片` : ''}
+                </span>
               )}
             </>
           ) : lastSyncedAt ? (
@@ -366,12 +661,29 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                 <button className="btn" type="button" onClick={() => setPickerOpen(true)}>
                   选择图片
                 </button>
+                <button className="btn" type="button" onClick={() => coverFileRef.current?.click()} disabled={uploading}>
+                  本地上传
+                </button>
+                <input
+                  ref={coverFileRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) update('cover', addLocalImages([file])[0]);
+                    event.target.value = '';
+                  }}
+                />
                 {coverUrl && (
                   <button className="btn btn-danger" type="button" onClick={() => update('cover', '')}>
                     移除
                   </button>
                 )}
               </div>
+              <p className="muted" style={{ marginTop: 4 }}>
+                本地上传的封面先显示预览，点保存或发布时自动压缩上传到 GitHub，并替换为正式地址。
+              </p>
               {coverUrl && (
                 <img
                   src={coverUrl}
@@ -624,7 +936,14 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
       <div>
         <h2 style={{ fontSize: 15, margin: '4px 0 10px' }}>正文内容</h2>
-        <RichEditor value={post.body} onChange={(value) => update('body', value)} />
+        <p className="muted" style={{ margin: '0 0 8px' }}>
+          工具栏 📎 可直接插入本地图片：先显示预览，点保存或发布时统一上传，上传期间仍可继续写正文。
+        </p>
+        <RichEditor
+          value={post.body}
+          onChange={(value) => update('body', value)}
+          onInsertLocalImages={async (files) => addLocalImages(files)}
+        />
       </div>
 
       <div className="card">
@@ -801,16 +1120,16 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
               删除
             </button>
           )}
-          <button className="btn" onClick={() => save()} disabled={saving}>
-            {saving ? '保存中…' : '保存'}
+          <button className="btn" onClick={() => save()} disabled={saving || uploading}>
+            {uploading ? '上传图片中…' : saving ? '保存中…' : '保存'}
           </button>
           {post.scheduledAt && (
-            <button className="btn" onClick={saveScheduled} disabled={saving}>
+            <button className="btn" onClick={saveScheduled} disabled={saving || uploading}>
               保存为定时发布
             </button>
           )}
-          <button className="btn btn-primary" onClick={() => save(true)} disabled={saving}>
-            {saving ? '发布中…' : '保存并发布'}
+          <button className="btn btn-primary" onClick={() => save(true)} disabled={saving || uploading}>
+            {uploading ? '上传图片中…' : saving ? '发布中…' : '保存并发布'}
           </button>
         </div>
       </div>

@@ -257,7 +257,8 @@ const initialList = appMode ? allScopePosts.slice(0, PAGE_SIZE) : posts;
       if (push && location.href !== new URL(url, location.origin).href) {
         history.pushState({ catSub: current }, '', url);
       }
-      render(false);
+      // 切换子分类后滚回文章列表顶部，避免停留在长列表底部
+      render(push);
     }
 
     chips.forEach(function (chip) {

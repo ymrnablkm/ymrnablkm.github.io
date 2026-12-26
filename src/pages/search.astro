@@ -1,0 +1,454 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { getCollection } from 'astro:content';
+import { site, categoryBySlug, isPostListed, isPinnedGlobally } from '../lib/site';
+
+function sortPosts<T extends { data: any }>(posts: T[]) {
+  return posts.sort((a, b) => {
+    if (isPinnedGlobally(a.data) !== isPinnedGlobally(b.data)) return isPinnedGlobally(a.data) ? -1 : 1;
+    return b.data.date.getTime() - a.data.date.getTime();
+  });
+}
+
+// 去掉 Markdown 与 HTML 标记，仅保留可检索的纯文本
+function toPlainText(markdown: string) {
+  return (markdown || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#>*_`~|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const allPosts = sortPosts((await getCollection('posts')).filter(isPostListed));
+const searchIndex = allPosts.map((post) => ({
+  t: post.data.title,
+  u: `/posts/${post.id}`,
+  s: post.id,
+  d: post.data.description || '',
+  m: `${categoryBySlug(post.data.category)?.name || '未分类'} · ${post.data.date.toISOString().slice(0, 10)}`,
+  x: toPlainText(post.body || ''),
+}));
+const total = allPosts.length;
+---
+
+<Layout title="搜索" description={`搜索 ${site.name} 的全部文章`}>
+  <section class="search-wrap">
+    <header class="search-head">
+      <h1>搜索</h1>
+      <p>共 {total} 篇已发布文章，支持标题与正文关键词</p>
+    </header>
+
+    <form id="siteSearchForm" class="search-bar" role="search" aria-label="搜索文章">
+      <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.4"></circle>
+        <path d="m16 16 4 4"></path>
+      </svg>
+      <input
+        id="siteSearchInput"
+        class="search-input"
+        type="search"
+        inputmode="search"
+        placeholder="输入标题或关键词…"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        aria-label="搜索关键词"
+      />
+      <button type="submit" class="search-submit">搜索</button>
+    </form>
+
+    <div id="siteSearchStatus" class="search-status" aria-live="polite"></div>
+    <div id="siteSearchList" class="search-list"></div>
+    <div id="siteSearchSkeleton" class="search-skeleton" hidden aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
+
+    <div id="siteSearchHint" class="search-hint">
+      <p>输入关键词后即可搜索站内全部文章</p>
+    </div>
+  </section>
+
+  <script type="application/json" id="siteSearchIndex" set:html={JSON.stringify(searchIndex)} />
+</Layout>
+
+<script is:inline>
+  (function () {
+    var form = document.getElementById('siteSearchForm');
+    var input = document.getElementById('siteSearchInput');
+    var statusEl = document.getElementById('siteSearchStatus');
+    var listEl = document.getElementById('siteSearchList');
+    var skeleton = document.getElementById('siteSearchSkeleton');
+    var hint = document.getElementById('siteSearchHint');
+    if (!form || !input || !statusEl || !listEl || !skeleton || !hint) return;
+
+    var raw = [];
+    var parseError = false;
+    function readIndex() {
+      try {
+        raw = JSON.parse(document.getElementById('siteSearchIndex').textContent || '[]');
+        parseError = false;
+      } catch (error) {
+        raw = [];
+        parseError = true;
+      }
+    }
+    readIndex();
+
+    var index = null;
+    function prepare() {
+      if (index) return index;
+      index = raw.map(function (item) {
+        return {
+          t: item.t,
+          u: item.u,
+          s: item.s,
+          d: item.d,
+          m: item.m,
+          title: String(item.t || '').toLowerCase(),
+          text: (String(item.d || '') + ' ' + String(item.x || '')).toLowerCase()
+        };
+      });
+      return index;
+    }
+
+    function showHint() {
+      hint.hidden = false;
+      listEl.textContent = '';
+      statusEl.textContent = '';
+      statusEl.className = 'search-status';
+      skeleton.hidden = true;
+    }
+
+    function showError(message, retry) {
+      listEl.textContent = '';
+      skeleton.hidden = true;
+      hint.hidden = true;
+      statusEl.className = 'search-status is-error';
+      statusEl.textContent = message;
+      if (retry) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'search-retry';
+        btn.textContent = '重试';
+        btn.addEventListener('click', function () {
+          readIndex();
+          index = null;
+          if (parseError) {
+            showError('搜索数据读取失败，请刷新页面后重试。', true);
+            return;
+          }
+          run();
+        });
+        statusEl.appendChild(document.createTextNode(' '));
+        statusEl.appendChild(btn);
+      }
+    }
+
+    function render(matches, query) {
+      listEl.textContent = '';
+      hint.hidden = true;
+      statusEl.className = 'search-status';
+      if (!matches.length) {
+        statusEl.textContent = '没有找到与「' + query + '」匹配的文章，换个关键词试试。';
+        return;
+      }
+      statusEl.textContent = '找到 ' + matches.length + ' 篇与「' + query + '」相关的文章';
+      var frag = document.createDocumentFragment();
+      matches.forEach(function (item) {
+        var link = document.createElement('a');
+        link.href = item.u;
+        link.className = 'search-item';
+        link.setAttribute('data-card-slug', item.s || '');
+
+        var title = document.createElement('p');
+        title.className = 'search-item-title';
+        title.textContent = item.t;
+        link.appendChild(title);
+
+        if (item.d) {
+          var desc = document.createElement('p');
+          desc.className = 'search-item-desc';
+          desc.textContent = item.d;
+          link.appendChild(desc);
+        }
+
+        var meta = document.createElement('p');
+        meta.className = 'search-item-meta';
+        meta.textContent = item.m;
+        var view = document.createElement('span');
+        view.className = 'card-view-meta hidden';
+        view.innerHTML = ' · 阅读 <span class="card-view-num"></span>';
+        meta.appendChild(view);
+        link.appendChild(meta);
+
+        frag.appendChild(link);
+      });
+      listEl.appendChild(frag);
+      if (window.__ayHydrateCardViews) window.__ayHydrateCardViews(listEl);
+    }
+
+    var lastTimer = 0;
+    function run(immediate) {
+      var query = input.value.trim();
+      try {
+        var url = new URL(location.href);
+        if (query) url.searchParams.set('q', query);
+        else url.searchParams.delete('q');
+        history.replaceState(null, '', url.toString());
+      } catch (error) {}
+
+      window.clearTimeout(lastTimer);
+      if (!query) {
+        showHint();
+        return;
+      }
+      if (parseError) {
+        showError('搜索数据读取失败，请刷新页面后重试。', true);
+        return;
+      }
+
+      // 先给出加载状态，避免输入后出现空白等待
+      hint.hidden = true;
+      listEl.textContent = '';
+      statusEl.className = 'search-status';
+      statusEl.textContent = '正在搜索…';
+      skeleton.hidden = false;
+
+      lastTimer = window.setTimeout(function () {
+        var keyword = query.toLowerCase();
+        var titleHits = [];
+        var contentHits = [];
+        prepare().forEach(function (item) {
+          if (item.title.indexOf(keyword) !== -1) titleHits.push(item);
+          else if (item.text.indexOf(keyword) !== -1) contentHits.push(item);
+        });
+        skeleton.hidden = true;
+        render(titleHits.concat(contentHits), query);
+      }, immediate ? 60 : 160);
+    }
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      input.blur();
+      run(true);
+    });
+
+    input.addEventListener('input', function () {
+      run(false);
+    });
+
+    var initial = '';
+    try {
+      initial = new URLSearchParams(location.search).get('q') || '';
+    } catch (error) {
+      initial = '';
+    }
+    if (initial.trim()) {
+      input.value = initial.trim();
+      run(true);
+    }
+  })();
+</script>
+
+<style>
+  .search-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+
+  .search-head h1 {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--mono-text);
+  }
+
+  .search-head p {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--mono-text-muted);
+  }
+
+  .search-bar {
+    position: sticky;
+    top: 62px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 8px 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(20, 20, 20, 0.76);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .search-bar {
+      background: #171717;
+    }
+  }
+
+  .search-bar-icon {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    color: var(--mono-text-muted);
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--mono-text);
+    font-size: 15px;
+    line-height: 1.6;
+    outline: none;
+    padding: 6px 0;
+  }
+
+  .search-input::placeholder {
+    color: var(--mono-text-muted);
+  }
+
+  .search-submit {
+    flex: 0 0 auto;
+    border: none;
+    border-radius: 999px;
+    padding: 8px 18px;
+    font-size: 13.5px;
+    font-weight: 500;
+    background: #f2f2f2;
+    color: #0b0b0b;
+    cursor: pointer;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+  }
+
+  .search-submit:active {
+    transform: scale(0.97);
+    opacity: 0.9;
+  }
+
+  .search-status {
+    font-size: 12.5px;
+    color: var(--mono-text-muted);
+    padding: 0 4px;
+  }
+
+  .search-status.is-error {
+    color: #f2a0a0;
+  }
+
+  .search-retry {
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: transparent;
+    color: var(--mono-text);
+    border-radius: 999px;
+    padding: 3px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .search-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .search-item {
+    display: block;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.075);
+    background: rgba(24, 24, 24, 0.62);
+    text-decoration: none;
+    transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .search-item:hover {
+    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(32, 32, 32, 0.72);
+    transform: translateY(-1px);
+  }
+
+  .search-item-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--mono-text);
+    word-break: break-word;
+  }
+
+  .search-item-desc {
+    margin-top: 5px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--mono-text-secondary);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+  }
+
+  .search-item-meta {
+    margin-top: 7px;
+    font-size: 11.5px;
+    color: var(--mono-text-muted);
+  }
+
+  .search-hint {
+    padding: 44px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--mono-text-muted);
+    border: 1px dashed var(--mono-border);
+    border-radius: 16px;
+  }
+
+  .search-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .search-skeleton span {
+    display: block;
+    height: 74px;
+    border-radius: 16px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+    background-size: 200% 100%;
+    animation: search-skeleton 1.1s ease-in-out infinite;
+  }
+
+  @keyframes search-skeleton {
+    0% { background-position: 120% 0; }
+    100% { background-position: -20% 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .search-skeleton span {
+      animation: none;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .search-head h1 {
+      font-size: 28px;
+    }
+
+    .search-bar {
+      top: 66px;
+    }
+  }
+</style>

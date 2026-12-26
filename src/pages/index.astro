@@ -61,6 +61,7 @@ const [leadFeatured, ...restFeatured] = featured;
                     sizes="(max-width: 767px) calc(100vw - 32px), 1100px"
                     alt={leadFeatured.data.title}
                     loading="eager"
+                    fetchpriority="high"
                     decoding="async"
                   />
                 </span>

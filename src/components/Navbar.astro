@@ -1,198 +1,58 @@
 ---
-import { getCollection } from 'astro:content';
-import { nav, navChildren, site } from '../lib/site';
-import { imageSrcSet } from '../lib/image-manifest';
-
-const pages = (await getCollection('pages'))
-  .filter((page) => page.data.showInNav && !page.data.draft)
-  .sort((a, b) => a.data.order - b.data.order);
-
-const extraLinks = pages
-  .map((page) => ({ id: `page-${page.id}`, label: page.data.title, href: `/${page.id}`, external: false, order: 99, visible: true, parent: null }))
-  .filter((page) => !nav.some((item) => item.href === page.href));
-
-const items = [...nav, ...extraLinks];
+import { site } from '../lib/site';
 ---
 
-<nav class="nav-glass fixed top-0 left-0 right-0 z-40 bg-white/85 dark:bg-[#121212]/85 border-b border-surface-border dark:border-[#333333]">
-  <div class="max-w-content mx-auto px-4 sm:px-6 lg:px-8">
-    <div class="nav-grid">
-      <!-- 电脑端导航：左侧，品牌保持屏幕居中 -->
-      <div class="nav-links hidden md:flex items-center gap-6 min-w-0">
-        {items.map((item) => {
-          const children = navChildren(item.id);
-          return (
-            <div class="relative group">
-              <a
-                href={item.href}
-                target={item.external ? '_blank' : undefined}
-                rel={item.external ? 'noopener' : undefined}
-                class="text-sm font-medium text-text-secondary dark:text-[#A6A6A6] hover:text-primary transition-colors inline-flex items-center gap-1"
-              >
-                {item.label}
-                {children.length > 0 && <span class="text-[10px]">▾</span>}
-              </a>
-              {children.length > 0 && (
-                <div class="absolute left-0 top-full pt-3 hidden group-hover:block">
-                  <div class="min-w-[150px] rounded-lg border border-surface-border dark:border-[#333333] bg-white dark:bg-[#1E1E1E] shadow-lg p-2">
-                    {children.map((child) => (
-                      <a
-                        href={child.href}
-                        target={child.external ? '_blank' : undefined}
-                        rel={child.external ? 'noopener' : undefined}
-                        class="block px-3 py-2 text-sm rounded-md text-text-secondary dark:text-[#A6A6A6] hover:bg-surface-card dark:hover:bg-[#121212] hover:text-primary"
-                      >
-                        {child.label}
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <!-- 品牌栏：手机、电脑均居中 -->
-      <a href="/" class="brand-bar" aria-label={site.name}>
-        <img
-          src={site.logo}
-          srcset={imageSrcSet(site.logo)}
-          sizes="30px"
-          alt=""
-          class="brand-logo dark:hidden"
-          width="30"
-          height="30"
-          loading="eager"
-          decoding="async"
-        />
-        <img
-          src={site.logoDark}
-          srcset={imageSrcSet(site.logoDark)}
-          sizes="30px"
-          alt=""
-          class="brand-logo hidden dark:block"
-          width="30"
-          height="30"
-          loading="eager"
-          decoding="async"
-        />
-        <span class="brand-name">{site.name}</span>
-      </a>
-
-      <!-- 右侧操作：主题切换 + 搜索 -->
-      <div class="nav-actions">
-        <div class="hidden md:flex items-center gap-1">
-          <button
-            id="themeToggle"
-            class="p-2 rounded-lg text-text-secondary dark:text-[#A6A6A6] hover:bg-surface-card dark:hover:bg-[#1E1E1E] transition-colors"
-            aria-label="切换主题"
-          >
-            <svg class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
-            </svg>
-            <svg class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
-            </svg>
-          </button>
-
-          <a
-            href="/posts/"
-            class="p-2 rounded-lg text-text-secondary dark:text-[#A6A6A6] hover:bg-surface-card dark:hover:bg-[#1E1E1E] transition-colors"
-            aria-label="搜索"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"></path>
-            </svg>
-          </a>
-        </div>
-
-        <div class="flex md:hidden items-center gap-1">
-          <button
-            id="themeToggleMobile"
-            class="p-2 rounded-lg text-text-secondary dark:text-[#A6A6A6]"
-            aria-label="切换主题"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
-            </svg>
-          </button>
-          <a
-            href="/posts/"
-            class="p-2 -mr-2 rounded-lg text-text-secondary dark:text-[#A6A6A6]"
-            aria-label="搜索"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"></path>
-            </svg>
-          </a>
-        </div>
-      </div>
-    </div>
-  </div>
-</nav>
+<header class="topbar-glass">
+  <a href="/" class="topbar-brand" aria-label={site.name}>{site.name}</a>
+</header>
 
 <style>
-  .nav-grid {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 12px;
-    height: 64px;
-  }
-
-  .nav-links {
-    grid-column: 2;
-    justify-self: start;
-  }
-
-  .brand-bar {
-    grid-column: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    min-width: 0;
-    justify-self: start;
-    text-decoration: none;
-  }
-
-  .brand-logo {
-    width: 28px;
-    height: 28px;
-    flex: 0 0 28px;
-    object-fit: contain;
-    background: transparent;
-  }
-
-  .brand-name {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    color: var(--mono-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 35vw;
-  }
-
-  .nav-actions {
-    grid-column: 3;
+  .topbar-glass {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    height: 54px;
     display: flex;
     align-items: center;
-    justify-self: end;
+    justify-content: center;
+    padding: 0 16px;
+    background: rgba(10, 10, 10, 0.74);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .topbar-glass {
+      background: #111111;
+    }
+  }
+
+  .topbar-brand {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    color: #f4f4f4;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: opacity 0.2s ease;
+  }
+
+  .topbar-brand:hover {
+    opacity: 0.78;
   }
 
   @media (min-width: 768px) {
-    .brand-logo {
-      width: 30px;
-      height: 30px;
-      flex-basis: 30px;
+    .topbar-glass {
+      height: 58px;
     }
 
-    .brand-name {
-      font-size: 19px;
-      max-width: none;
+    .topbar-brand {
+      font-size: 17px;
+      letter-spacing: 0.14em;
     }
   }
 </style>

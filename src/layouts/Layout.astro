@@ -40,28 +40,21 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script is:inline>
       (function() {
-        var html = document.documentElement;
-        var savedTheme = null;
+        // 前台正式改为纯深色：不跟随系统、不提供浅色主题
+        document.documentElement.classList.add('dark');
         try {
-          savedTheme = localStorage.getItem('theme');
-        } catch (error) {
-          savedTheme = null;
-        }
-
-        // 只有用户明确选择过浅色才使用浅色；其余情况（含首次访问）默认深色。
-        // 这段脚本在样式表之前执行，避免先浅色再闪成深色。
-        if (savedTheme !== 'light') {
-          html.classList.add('dark');
-        }
+          // 清理历史遗留的浅色偏好，避免旧用户被残留设置影响
+          localStorage.removeItem('theme');
+        } catch (error) {}
       })();
     </script>
     <meta name="description" content={description} />
     {keywords.length > 0 && <meta name="keywords" content={keywords.join(',')} />}
     {noindex && <meta name="robots" content="noindex, nofollow" />}
-    <meta name="theme-color" content="#111111" />
+    <meta name="theme-color" content="#0B0B0B" />
 
     <!-- Canonical -->
     <link rel="canonical" href={canonicalUrl} />
@@ -119,13 +112,39 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
     <!-- 预连接 DNS -->
     <link rel="dns-prefetch" href="https://unpkg.com" />
   </head>
-  <body class="bg-white dark:bg-[#0B0B0B] text-text-primary dark:text-[#F0F0F0] min-h-screen">
+  <body class="bg-[#0B0B0B] text-[#F0F0F0] min-h-screen">
     <Navbar />
-    <main class="max-w-content mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
+    <main class="max-w-content mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-12">
       <slot />
     </main>
     <Footer />
     {!hideBottomNav && <BottomNav />}
+
+    <!-- 网络状态提示：离线时给出统一反馈，恢复后自动隐藏 -->
+    <div id="netTip" class="net-tip" hidden role="status" aria-live="polite">网络连接已断开，部分内容可能无法加载</div>
+
+    <script is:inline>
+      (function () {
+        var tip = document.getElementById('netTip');
+        function sync() {
+          if (!tip) return;
+          tip.hidden = navigator.onLine !== false;
+        }
+        window.addEventListener('offline', sync);
+        window.addEventListener('online', sync);
+        sync();
+
+        // 图片加载失败时保留占位，避免出现破图与布局跳动
+        document.addEventListener(
+          'error',
+          function (event) {
+            var el = event.target;
+            if (el && el.tagName === 'IMG') el.classList.add('img-failed');
+          },
+          true
+        );
+      })();
+    </script>
 
     <!-- 回到顶部按钮 -->
     <button
@@ -138,31 +157,8 @@ const absoluteImage = image?.startsWith('http') ? image : `${base.replace(/\/$/,
       </svg>
     </button>
 
-    <!-- 主题切换 & 回到顶部脚本 -->
+    <!-- 回到顶部脚本（前台已固定深色，无主题切换） -->
     <script>
-      const themeToggles = [
-        document.getElementById('themeToggle'),
-        document.getElementById('themeToggleMobile'),
-      ];
-      const html = document.documentElement;
-      const updateThemeButtons = () => {
-        const dark = html.classList.contains('dark');
-        themeToggles.forEach((toggle) => {
-          if (!toggle) return;
-          toggle.setAttribute('aria-pressed', String(dark));
-          toggle.setAttribute('title', dark ? '切换到白天模式' : '切换到深色模式');
-        });
-      };
-
-      updateThemeButtons();
-      themeToggles.forEach((toggle) => {
-        toggle?.addEventListener('click', () => {
-          html.classList.toggle('dark');
-          localStorage.setItem('theme', html.classList.contains('dark') ? 'dark' : 'light');
-          updateThemeButtons();
-        });
-      });
-
       const backToTop = document.getElementById('backToTop');
 
       // 滚动监听按帧节流，避免每个 scroll 事件都做 DOM 读写

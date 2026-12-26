@@ -38,7 +38,8 @@ export default defineConfig({
   },
   compressHTML: true,
   prefetch: {
-    defaultStrategy: 'hover',
+    prefetchAll: true,
+    defaultStrategy: 'viewport',
   },
   image: {
     remotePatterns: [{ protocol: 'https' }],

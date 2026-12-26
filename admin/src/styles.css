@@ -1320,6 +1320,58 @@ img {
   font-weight: 500;
 }
 
+/* ---------- 待上传图片（本地预览 → 保存时统一上传） ---------- */
+.pending-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.pending-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.2s ease;
+}
+
+.pending-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.pending-card.is-done {
+  border-color: rgba(0, 180, 42, 0.4);
+}
+
+.pending-card.is-error {
+  border-color: rgba(245, 63, 63, 0.45);
+}
+
+.pending-error {
+  margin: 0 0 6px;
+  padding: 0 9px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--danger);
+  word-break: break-word;
+}
+
+.pending-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
+  padding: 0 9px 9px;
+  font-size: 11px;
+}
+
+.pending-actions .btn-sm {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
 /* ---------- 登录错误等 ---------- */
 .alert {
   padding: 11px 14px;

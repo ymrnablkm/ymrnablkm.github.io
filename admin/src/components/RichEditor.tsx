@@ -217,13 +217,18 @@ export function RichEditor({
   value,
   onChange,
   placeholder = '在这里写正文，支持标题、加粗、图片、表格、视频、下载按钮…',
+  onInsertLocalImages,
 }: {
   value: string;
   onChange: (markdown: string) => void;
   placeholder?: string;
+  /** 传入后启用「本地图片」入口：先插入本地预览，保存/发布时再由调用方统一上传 */
+  onInsertLocalImages?: (files: File[]) => Promise<string[]>;
 }) {
   const lastMarkdown = useRef(value);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const localFileRef = useRef<HTMLInputElement | null>(null);
+  const [localBusy, setLocalBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [imageDialog, setImageDialog] = useState<{ alt: string; width: string } | null>(null);
   const [downloadDialog, setDownloadDialog] = useState<{ label: string; href: string; password: string } | null>(
@@ -328,6 +333,25 @@ export function RichEditor({
   if (!editor) return <div className="loading-screen">编辑器加载中…</div>;
 
   const chain = () => editor.chain().focus();
+
+  // 本地图片：只在编辑器里插入临时预览（blob:），由外层在保存/发布时统一上传
+  const handleLocalFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !onInsertLocalImages) return;
+    setLocalBusy(true);
+    try {
+      const previews = await onInsertLocalImages(Array.from(files));
+      if (previews.length === 0) return;
+      const content: any[] = [];
+      previews.forEach((url, index) => {
+        if (index > 0) content.push({ type: 'paragraph' });
+        content.push({ type: 'image', attrs: { src: url } });
+      });
+      chain().insertContent(content).run();
+    } finally {
+      setLocalBusy(false);
+      if (localFileRef.current) localFileRef.current.value = '';
+    }
+  };
 
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
@@ -477,6 +501,24 @@ export function RichEditor({
         <ToolButton title="插入图片" onClick={() => setPickerOpen(true)}>
           🖼
         </ToolButton>
+        {onInsertLocalImages && (
+          <ToolButton
+            title="插入本地图片（先预览，保存或发布时自动上传）"
+            onClick={() => localFileRef.current?.click()}
+          >
+            {localBusy ? '…' : '📎'}
+          </ToolButton>
+        )}
+        {onInsertLocalImages && (
+          <input
+            ref={localFileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            style={{ display: 'none' }}
+            onChange={(event) => handleLocalFiles(event.target.files)}
+          />
+        )}
         <ToolButton title="嵌入视频" onClick={() => setVideoDialog({ url: '' })}>
           ▶
         </ToolButton>

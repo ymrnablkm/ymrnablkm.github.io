@@ -68,7 +68,7 @@ const doubleSizes = '(max-width: 767px) calc((100vw - 56px) / 2), 280px';
 const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
 ---
 
-<article class="card-hover bg-surface-card dark:bg-[#1E1E1E] rounded-card border border-surface-border dark:border-[#333333] overflow-hidden h-full" data-card-slug={post.id}>
+<article class="card-hover post-card rounded-card overflow-hidden h-full" data-card-slug={post.id}>
   <a href={`/posts/${post.id}`} class="block group h-full flex flex-col">
     <div class="p-5 flex flex-col flex-1 sm:p-6">
       <h2 class="text-lg font-semibold text-text-primary dark:text-[#F0F0F0] mb-2 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
@@ -178,6 +178,24 @@ const tripleSizes = '(max-width: 767px) calc((100vw - 64px) / 3), 186px';
 </article>
 
 <style>
+  /* 卡片局部玻璃材质：单层轻模糊，正文与图片保持清晰 */
+  .post-card {
+    background: rgba(24, 24, 24, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.075);
+    backdrop-filter: blur(10px) saturate(130%);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+  }
+
+  .post-card:hover {
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .post-card {
+      background: #191919;
+    }
+  }
+
   /* 无图卡片摘要：最多两行，第二行显示到约七成宽度后省略 */
   .card-excerpt {
     display: -webkit-box;
