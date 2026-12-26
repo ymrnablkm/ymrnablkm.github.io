@@ -1,13 +1,11 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { getCollection } from 'astro:content';
-import { site, categoryBySlug, isPostListed, isPinnedGlobally } from '../lib/site';
+import { site, categoryBySlug, isPostListed } from '../lib/site';
 
+// 搜索结果只按发布时间倒序（最新优先），不做任何置顶/推荐排序
 function sortPosts<T extends { data: any }>(posts: T[]) {
-  return posts.sort((a, b) => {
-    if (isPinnedGlobally(a.data) !== isPinnedGlobally(b.data)) return isPinnedGlobally(a.data) ? -1 : 1;
-    return b.data.date.getTime() - a.data.date.getTime();
-  });
+  return posts.sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 }
 
 // 去掉 Markdown 与 HTML 标记，仅保留可检索的纯文本
@@ -177,10 +175,18 @@ const total = allPosts.length;
 
         var meta = document.createElement('p');
         meta.className = 'search-item-meta';
-        meta.textContent = item.m;
+        // 分类 / 发布时间 / 阅读量拆成独立片段，保持等距弱化展示
+        String(item.m || '')
+          .split(' · ')
+          .forEach(function (part) {
+            if (!part) return;
+            var piece = document.createElement('span');
+            piece.textContent = part;
+            meta.appendChild(piece);
+          });
         var view = document.createElement('span');
         view.className = 'card-view-meta hidden';
-        view.innerHTML = ' · 阅读 <span class="card-view-num"></span>';
+        view.innerHTML = '阅读 <span class="card-view-num"></span>';
         meta.appendChild(view);
         link.appendChild(meta);
 
@@ -360,39 +366,54 @@ const total = allPosts.length;
   .search-list {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
 
-  .search-item {
-    display: block;
-    padding: 14px 16px;
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.075);
-    background: rgba(24, 24, 24, 0.62);
+  /* 结果卡片由脚本动态创建，需用 :global 作用到运行时节点 */
+  :global(.search-item) {
+    display: flex;
+    flex-direction: column;
+    padding: 16px 17px 14px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(23, 23, 23, 0.6);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 20px rgba(0, 0, 0, 0.22);
     text-decoration: none;
-    transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+    transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
   }
 
-  .search-item:hover {
-    border-color: rgba(255, 255, 255, 0.16);
-    background: rgba(32, 32, 32, 0.72);
+  :global(.search-item:hover) {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(29, 29, 29, 0.72);
     transform: translateY(-1px);
   }
 
-  .search-item-title {
+  :global(.search-item:active) {
+    transform: scale(0.994);
+    background: rgba(33, 33, 33, 0.78);
+  }
+
+  /* 不支持毛玻璃时降级为普通深色半透明卡片 */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :global(.search-item) {
+      background: rgba(26, 26, 26, 0.94);
+    }
+  }
+
+  :global(.search-item-title) {
     font-size: 15.5px;
     font-weight: 600;
     line-height: 1.45;
-    color: var(--mono-text);
+    color: #f5f5f5;
     word-break: break-word;
   }
 
-  .search-item-desc {
-    margin-top: 5px;
+  :global(.search-item-desc) {
+    margin-top: 6px;
     font-size: 12.5px;
-    line-height: 1.6;
+    line-height: 1.65;
     color: var(--mono-text-secondary);
     overflow: hidden;
     display: -webkit-box;
@@ -401,10 +422,23 @@ const total = allPosts.length;
     word-break: break-word;
   }
 
-  .search-item-meta {
-    margin-top: 7px;
+  :global(.search-item-meta) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: auto;
+    padding-top: 10px;
     font-size: 11.5px;
+    line-height: 1.5;
     color: var(--mono-text-muted);
+  }
+
+  :global(.search-item-meta > span) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
   }
 
   .search-hint {
@@ -424,8 +458,8 @@ const total = allPosts.length;
 
   .search-skeleton span {
     display: block;
-    height: 74px;
-    border-radius: 16px;
+    height: 92px;
+    border-radius: 18px;
     background: linear-gradient(90deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
     background-size: 200% 100%;
     animation: search-skeleton 1.1s ease-in-out infinite;
