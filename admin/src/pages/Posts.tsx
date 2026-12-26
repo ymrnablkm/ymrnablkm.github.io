@@ -42,13 +42,23 @@ export function PostsPage() {
     () => [...data.categories].sort((a, b) => (a.order || 0) - (b.order || 0)),
     [data.categories]
   );
+  // 公告由「公告管理」独立维护，文章列表的筛选与批量归类都不再提供公告分类
+  const assignableCategories = useMemo(() => {
+    const keys = ['公告', 'announcements', 'announcement'];
+    return orderedCategories.filter(
+      (item) =>
+        !keys.includes(String(item.slug || '')) &&
+        !keys.includes(String(item.id || '')) &&
+        !keys.includes(String(item.name || ''))
+    );
+  }, [orderedCategories]);
   const topCategories = useMemo(
-    () => orderedCategories.filter((item) => !item.parent),
-    [orderedCategories]
+    () => assignableCategories.filter((item) => !item.parent),
+    [assignableCategories]
   );
   const subCategories = useMemo(
-    () => (topCategory ? orderedCategories.filter((item) => item.parent === topCategory) : []),
-    [orderedCategories, topCategory]
+    () => (topCategory ? assignableCategories.filter((item) => item.parent === topCategory) : []),
+    [assignableCategories, topCategory]
   );
 
   const filtered = useMemo(() => {
@@ -593,7 +603,7 @@ export function PostsPage() {
                 {topCategories.map((top) => (
                   <optgroup key={top.id} label={top.name}>
                     <option value={top.slug}>{top.name}（大分类）</option>
-                    {orderedCategories
+                    {assignableCategories
                       .filter((item) => item.parent === top.id)
                       .map((child) => (
                         <option key={child.id} value={child.slug}>

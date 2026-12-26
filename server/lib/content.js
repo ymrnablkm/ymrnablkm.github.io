@@ -2,6 +2,8 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 export const POSTS_DIR = 'content/posts';
+// R18 专区独立目录：与普通文章物理隔离，普通列表、分类、搜索、首页都不会读取这里
+export const R18_DIR = 'content/r18';
 export const PAGES_DIR = 'content/pages';
 export const TRASH_DIR = 'content/trash';
 export const MEDIA_DIR = 'public/images';
@@ -96,6 +98,14 @@ function normalizeResource(item = {}, index = 0) {
 // 新置顶字段是否已写入（用于决定是否回退旧 pinned）
 function hasPinFields(data) {
   return data.pinnedHome !== undefined || data.pinnedCategory !== undefined;
+}
+
+// 公告分类：公告已有独立管理模块，普通文章不允许再使用该分类
+export const ANNOUNCEMENT_CATEGORY_KEYS = ['公告', 'announcements', 'announcement'];
+
+export function isAnnouncementCategory(value) {
+  const key = String(value || '').trim();
+  return Boolean(key) && ANNOUNCEMENT_CATEGORY_KEYS.includes(key);
 }
 
 export function normalizePost(data, body, slug) {

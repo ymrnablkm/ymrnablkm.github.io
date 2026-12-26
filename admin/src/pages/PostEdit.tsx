@@ -118,10 +118,12 @@ function stripImageRef(text: string, src: string) {
     .trim();
 }
 
-export function PostEdit({ slug }: { slug: string }) {
+export function PostEdit({ slug, scope }: { slug: string; scope?: 'r18' }) {
   const { data } = useData();
   const isNew = slug === 'new';
-  const original = isNew ? null : data.posts.find((item) => item.slug === slug) || null;
+  const listUrl = scope === 'r18' ? '/r18' : '/posts';
+  const source = scope === 'r18' ? data.r18Posts : data.posts;
+  const original = isNew ? null : source.find((item) => item.slug === slug) || null;
 
   if (!isNew && !original) {
     return (
@@ -129,22 +131,25 @@ export function PostEdit({ slug }: { slug: string }) {
         <div className="empty">
           <div className="icon">😵</div>
           <p>找不到这篇文章，可能已被删除。</p>
-          <button className="btn btn-primary" onClick={() => navigate('/posts')}>
-            返回文章列表
+          <button className="btn btn-primary" onClick={() => navigate(listUrl)}>
+            返回列表
           </button>
         </div>
       </div>
     );
   }
 
-  return <PostEditor key={slug} slug={slug} original={original} />;
+  return <PostEditor key={slug} slug={slug} original={original} scope={scope} />;
 }
 
-function PostEditor({ slug, original }: { slug: string; original: Post | null }) {
+function PostEditor({ slug, original, scope }: { slug: string; original: Post | null; scope?: 'r18' }) {
   const { data, refresh } = useData();
   const toast = useToast();
   const confirm = useConfirm();
   const isNew = slug === 'new';
+  const isR18 = scope === 'r18';
+  const listUrl = isR18 ? '/r18' : '/posts';
+  const scopeQuery = isR18 ? '?scope=r18' : '';
 
   const [post, setPost] = useState<Post>(() => (original ? { ...original } : emptyPost()));
   const [error, setError] = useState('');
@@ -342,9 +347,12 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
     // 发布前检查：只做提醒，不改动用户填写的内容
     if (publish) {
       const warnings: string[] = [];
-      if (!post.category) warnings.push('还没有选择分类');
-      else if (!data.categories.some((item) => item.slug === post.category || item.id === post.category)) {
-        warnings.push('当前分类在分类管理中已不存在，请重新选择');
+      // R18 内容不参与分类、精选与置顶，因此不检查分类
+      if (!isR18) {
+        if (!post.category) warnings.push('还没有选择分类');
+        else if (!data.categories.some((item) => item.slug === post.category || item.id === post.category)) {
+          warnings.push('当前分类在分类管理中已不存在，请重新选择');
+        }
       }
       if (!post.cover.trim()) warnings.push('还没有封面图片');
       if (post.description.trim().length > 200) warnings.push('文章简介超过 200 字，列表和搜索摘要里可能被截断');
@@ -370,6 +378,15 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
     }
 
     const nextPost = { ...post, draft: publish === undefined ? post.draft : !publish };
+    // R18 作用域强制规则：不写分类、不参与精选/置顶/热门（服务端同样会清理）
+    if (isR18) {
+      nextPost.category = '';
+      nextPost.featured = false;
+      nextPost.pinned = false;
+      nextPost.pinnedHome = false;
+      nextPost.pinnedCategory = false;
+      nextPost.hotPinned = false;
+    }
     // 手动发布时清除定时时间，避免定时任务重复处理
     if (publish) {
       nextPost.scheduledAt = '';
@@ -405,27 +422,27 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
     setError('');
     try {
       if (isNew) {
-        const result = await api<{ slug: string }>('posts', {
+        const result = await api<{ slug: string }>(`posts${scopeQuery}`, {
           method: 'POST',
           body: { post: nextPost, slug: nextPost.slug || nextPost.title },
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
         clearPending();
-        toast('文章已创建并同步到 GitHub', 'success');
+        toast(isR18 ? 'R18 内容已创建' : '文章已创建并同步到 GitHub', 'success');
         await refresh();
-        navigate(`/posts/${result.slug}`);
+        navigate(`${listUrl}/${result.slug}`);
       } else {
-        const result = await api<{ slug: string; sha: string }>(`posts/${slug}`, {
+        const result = await api<{ slug: string; sha: string }>(`posts/${slug}${scopeQuery}`, {
           method: 'PUT',
           body: { post: nextPost, sha: post.sha, newSlug: nextPost.slug || slug },
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
         clearPending();
-        toast('已保存并同步到 GitHub', 'success');
+        toast(isR18 ? 'R18 内容已保存' : '已保存并同步到 GitHub', 'success');
         await refresh();
-        if (result.slug !== slug) navigate(`/posts/${result.slug}`);
+        if (result.slug !== slug) navigate(`${listUrl}/${result.slug}`);
         else {
           const saved = { ...nextPost, sha: result.sha };
           initialSnapshot.current = JSON.stringify(saved);
@@ -456,7 +473,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
   const remove = async () => {
     if (isNew) {
-      navigate('/posts');
+      navigate(listUrl);
       return;
     }
     const ok = await confirm({
@@ -467,11 +484,11 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
     });
     if (!ok) return;
     try {
-      await api(`posts/${slug}`, { method: 'DELETE' });
+      await api(`posts/${slug}${scopeQuery}`, { method: 'DELETE' });
       localStorage.removeItem(backupKey);
       toast('已移入回收站', 'success');
       await refresh();
-      navigate('/posts');
+      navigate(listUrl);
     } catch (err: any) {
       toast(err.message || '删除失败', 'error');
     }
@@ -487,12 +504,20 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   const coverUrl = post.cover;
   // 分类顺序必须与「分类管理」保存的 order 一致；只影响显示顺序，不改动分类本身
   const orderedCategories = [...data.categories].sort((a, b) => (a.order || 0) - (b.order || 0));
+  // 公告已由「公告管理」独立维护：普通文章下拉不再出现公告分类（分类数据本身保留，不删不改）
+  const announcementKeys = ['公告', 'announcements', 'announcement'];
+  const categoryOptions = orderedCategories.filter(
+    (item) =>
+      !announcementKeys.includes(String(item.slug || '')) &&
+      !announcementKeys.includes(String(item.id || '')) &&
+      !announcementKeys.includes(String(item.name || ''))
+  );
   const currentCategory = orderedCategories.find((item) => item.slug === post.category);
   const currentTop = currentCategory?.parent
     ? orderedCategories.find((item) => item.id === currentCategory.parent)
     : currentCategory;
   const subOptions = currentTop
-    ? orderedCategories.filter((item) => item.parent === currentTop.id)
+    ? categoryOptions.filter((item) => item.parent === currentTop.id)
     : [];
 
   return (
@@ -602,7 +627,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
       <div className="card">
         <div className="card-head">
-          <h2>{isNew ? '新建文章' : '编辑文章'}</h2>
+          <h2>{isNew ? (isR18 ? '新建 R18 内容' : '新建文章') : isR18 ? '编辑 R18 内容' : '编辑文章'}</h2>
           <span className={`badge ${post.offline ? 'gray' : post.draft ? (scheduledFuture ? 'orange' : 'gray') : 'green'}`}>
             {post.offline ? '已下架' : post.draft ? (scheduledFuture ? '定时发布' : '草稿') : '已发布'}
           </span>
@@ -693,38 +718,48 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
               )}
             </div>
 
-            <div className="field">
-              <label>分类（大分类 / 子分类）</label>
-              <div className="grid-2">
-                <select
-                  className="select"
-                  value={currentTop?.slug || ''}
-                  onChange={(event) => update('category', event.target.value)}
-                >
-                  <option value="">未分类</option>
-                  {orderedCategories
-                    .filter((item) => !item.parent)
-                    .map((item) => (
+            {!isR18 && (
+              <div className="field">
+                <label>分类（大分类 / 子分类）</label>
+                <div className="grid-2">
+                  <select
+                    className="select"
+                    value={currentTop?.slug || ''}
+                    onChange={(event) => update('category', event.target.value)}
+                  >
+                    <option value="">未分类</option>
+                    {categoryOptions
+                      .filter((item) => !item.parent)
+                      .map((item) => (
+                        <option key={item.id} value={item.slug}>
+                          {item.icon} {item.name}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    className="select"
+                    value={currentCategory?.parent ? post.category : ''}
+                    onChange={(event) => update('category', event.target.value || currentTop?.slug || '')}
+                    disabled={subOptions.length === 0}
+                  >
+                    <option value="">{subOptions.length ? '选择子分类（可选）' : '该大分类没有子分类'}</option>
+                    {subOptions.map((item) => (
                       <option key={item.id} value={item.slug}>
                         {item.icon} {item.name}
                       </option>
                     ))}
-                </select>
-                <select
-                  className="select"
-                  value={currentCategory?.parent ? post.category : ''}
-                  onChange={(event) => update('category', event.target.value || currentTop?.slug || '')}
-                  disabled={subOptions.length === 0}
-                >
-                  <option value="">{subOptions.length ? '选择子分类（可选）' : '该大分类没有子分类'}</option>
-                  {subOptions.map((item) => (
-                    <option key={item.id} value={item.slug}>
-                      {item.icon} {item.name}
-                    </option>
-                  ))}
-                </select>
+                  </select>
+                </div>
+                <p className="muted" style={{ marginTop: 4 }}>
+                  公告由「公告管理」独立发布，这里不再提供公告分类。
+                </p>
               </div>
-            </div>
+            )}
+            {isR18 && (
+              <div className="alert">
+                R18 内容存放在独立目录，不参与分类、精选、热门与置顶，也不会出现在首页、分类页与搜索结果中。
+              </div>
+            )}
 
             <div className="field">
               <label>标签（输入后回车添加）</label>
@@ -826,42 +861,46 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
                     </div>
                   </div>
 
-                  <div className="row" style={{ gap: 18 }}>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={post.pinnedHome}
-                        onChange={(event) => update('pinnedHome', event.target.checked)}
-                      />
-                      首页置顶（只影响首页最新发布）
-                    </label>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={post.pinnedCategory}
-                        onChange={(event) => update('pinnedCategory', event.target.checked)}
-                      />
-                      分类置顶（只影响所属分类列表）
-                    </label>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={post.hotPinned}
-                        onChange={(event) => update('hotPinned', event.target.checked)}
-                      />
-                      热门栏置顶
-                    </label>
-                    <label className="checkbox">
-                      <input type="checkbox" checked={post.featured} onChange={(event) => update('featured', event.target.checked)} />
-                      推荐到首页
-                    </label>
-                  </div>
-                  <p className="muted" style={{ marginTop: 6 }}>
-                    首页置顶只影响首页「最新发布」区域；分类置顶只影响该文章所属分类列表。两者完全独立，可分别开启。
-                  </p>
-                  <p className="muted" style={{ marginTop: 4 }}>
-                    热门栏置顶只影响首页「热门排行」，开启后固定排在榜单前列；未开启的文章按真实阅读数排序。
-                  </p>
+                  {!isR18 && (
+                    <>
+                      <div className="row" style={{ gap: 18 }}>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={post.pinnedHome}
+                            onChange={(event) => update('pinnedHome', event.target.checked)}
+                          />
+                          首页置顶（只影响首页最新发布）
+                        </label>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={post.pinnedCategory}
+                            onChange={(event) => update('pinnedCategory', event.target.checked)}
+                          />
+                          分类置顶（只影响所属分类列表）
+                        </label>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={post.hotPinned}
+                            onChange={(event) => update('hotPinned', event.target.checked)}
+                          />
+                          热门栏置顶
+                        </label>
+                        <label className="checkbox">
+                          <input type="checkbox" checked={post.featured} onChange={(event) => update('featured', event.target.checked)} />
+                          推荐到首页
+                        </label>
+                      </div>
+                      <p className="muted" style={{ marginTop: 6 }}>
+                        首页置顶只影响首页「最新发布」区域；分类置顶只影响该文章所属分类列表。两者完全独立，可分别开启。
+                      </p>
+                      <p className="muted" style={{ marginTop: 4 }}>
+                        热门栏置顶只影响首页「热门排行」，开启后固定排在榜单前列；未开启的文章按真实阅读数排序。
+                      </p>
+                    </>
+                  )}
 
                   <div className="grid-2">
                     <div className="field">
@@ -1109,7 +1148,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
       <div className="card">
         <div className="sticky-actions" style={{ borderRadius: 12 }}>
-          <button className="btn" onClick={() => navigate('/posts')}>
+          <button className="btn" onClick={() => navigate(listUrl)}>
             返回列表
           </button>
           <button className="btn" onClick={() => setPreviewOpen(true)}>

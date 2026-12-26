@@ -1,0 +1,257 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getCollection } from 'astro:content';
+import { isPostVisible } from '../../lib/site';
+
+// 只读取 content/r18 独立集合；草稿、已下架不生成展示
+const posts = (await getCollection('r18'))
+  .filter(isPostVisible)
+  .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+
+const dateText = (value: Date) => value.toISOString().slice(0, 10);
+---
+
+<Layout title="R18 专区 · 年龄确认" description="仅限成年人浏览的内容专区" noindex hideBottomNav>
+  <div class="r18-wrap">
+    <nav class="r18-crumb">
+      <a href="/me/">我的</a>
+      <span aria-hidden="true">/</span>
+      <span>R18 专区</span>
+    </nav>
+
+    <section class="r18-gate" data-r18-gate role="dialog" aria-modal="true" aria-labelledby="r18-gate-title">
+      <h1 id="r18-gate-title" class="r18-gate-title">年龄确认</h1>
+      <p class="r18-gate-text">本专区包含仅限成年人浏览的内容。继续访问前，请确认你已年满 18 周岁，并自愿浏览。</p>
+      <ul class="r18-gate-list">
+        <li>未满 18 周岁请立即离开，本站不面向未成年人提供该类内容。</li>
+        <li>专区内容与普通文章完全隔离，不会出现在首页、分类、精选、热门与搜索结果中。</li>
+        <li>不得发布涉及未成年人或违反法律法规的内容。</li>
+      </ul>
+      <div class="r18-gate-actions">
+        <a class="r18-btn" href="/me/">我未满 18 岁，返回</a>
+        <button class="r18-btn r18-btn-primary" type="button" data-r18-agree>
+          我已年满 18 岁，继续
+        </button>
+      </div>
+    </section>
+
+    <div class="r18-body" data-r18-body tabindex="-1" hidden>
+      <header class="r18-head">
+        <h1>R18 专区</h1>
+        <p>共 {posts.length} 篇内容 · 仅在专区内展示</p>
+      </header>
+
+      {posts.length === 0 ? (
+        <div class="r18-empty">暂无内容</div>
+      ) : (
+        <div class="r18-list">
+          {posts.map((post) => (
+            <a
+              class="r18-item"
+              href={`/r18/${post.id}/`}
+              rel="nofollow"
+              data-astro-prefetch="false"
+            >
+              <span class="r18-item-title">{post.data.title}</span>
+              <span class="r18-item-meta">
+                {dateText(post.data.date)}
+                {post.data.tags.length > 0 && <span> · {post.data.tags.slice(0, 3).join(' / ')}</span>}
+              </span>
+              {post.data.description && <span class="r18-item-desc">{post.data.description}</span>}
+            </a>
+          ))}
+        </div>
+      )}
+
+      <p class="r18-note">
+        说明：本专区通过独立目录、页面隔离、noindex 与 robots 屏蔽降低曝光，属于内容隔离措施，不构成访问权限验证；
+        任何登录、密码或真实访问控制需要服务端能力，当前静态部署架构无法提供。
+      </p>
+    </div>
+  </div>
+
+  <script is:inline>
+    (function () {
+      var KEY = 'ay-r18-ok';
+      var body = document.querySelector('[data-r18-body]');
+      var gate = document.querySelector('[data-r18-gate]');
+      if (!body || !gate) return;
+      var agreed = false;
+      try {
+        agreed = sessionStorage.getItem(KEY) === '1';
+      } catch (error) {
+        agreed = false;
+      }
+      if (agreed) {
+        body.hidden = false;
+        gate.hidden = true;
+      }
+      var agree = document.querySelector('[data-r18-agree]');
+      if (agree) {
+        agree.addEventListener('click', function () {
+          try {
+            sessionStorage.setItem(KEY, '1');
+          } catch (error) {
+            /* 无痕模式下忽略 */
+          }
+          body.hidden = false;
+          gate.hidden = true;
+          body.focus();
+        });
+      }
+    })();
+  </script>
+
+  <style>
+    .r18-wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding-bottom: 24px;
+    }
+
+    .r18-crumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-crumb a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .r18-gate {
+      padding: 22px 20px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 18px;
+      background: rgba(23, 23, 23, 0.62);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    .r18-gate-title {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--mono-text);
+      margin-bottom: 8px;
+    }
+
+    .r18-gate-text {
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--mono-text-secondary);
+    }
+
+    .r18-gate-list {
+      margin: 12px 0 0;
+      padding-left: 18px;
+      font-size: 12.5px;
+      line-height: 1.8;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-gate-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .r18-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--mono-text);
+      font-size: 13.5px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .r18-btn-primary {
+      background: #f0f0f0;
+      color: #0b0b0b;
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    .r18-head h1 {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--mono-text);
+      margin-bottom: 6px;
+    }
+
+    .r18-head p {
+      font-size: 13px;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .r18-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 14px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      border-radius: 16px;
+      background: rgba(23, 23, 23, 0.55);
+      text-decoration: none;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .r18-item:hover {
+      border-color: rgba(255, 255, 255, 0.16);
+      transform: translateY(-1px);
+    }
+
+    .r18-item-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--mono-text);
+    }
+
+    .r18-item-meta {
+      font-size: 11.5px;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-item-desc {
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--mono-text-secondary);
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .r18-empty {
+      padding: 48px 12px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--mono-text-muted);
+      border: 1px dashed var(--mono-border);
+      border-radius: 16px;
+    }
+
+    .r18-note {
+      font-size: 11.5px;
+      line-height: 1.7;
+      color: var(--mono-text-muted);
+    }
+  </style>
+</Layout>

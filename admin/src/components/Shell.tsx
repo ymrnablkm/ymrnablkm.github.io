@@ -7,6 +7,7 @@ export const MENU: { path: string; label: string; icon: string; primary?: boolea
   { path: '/home', label: '首页管理', icon: '🖼', primary: true },
   { path: '/categories', label: '分类管理', icon: '🗂', primary: true },
   { path: '/announcements', label: '公告管理', icon: '📣', primary: true },
+  { path: '/r18', label: 'R18 专区', icon: '🔞' },
   { path: '/profile', label: '个人资料', icon: '👤', primary: true },
   { path: '/analytics', label: '数据统计', icon: '📈', primary: true },
   { path: '/settings', label: '网站设置', icon: '⚙️', primary: true },

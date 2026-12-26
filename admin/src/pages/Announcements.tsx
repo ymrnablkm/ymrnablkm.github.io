@@ -29,7 +29,12 @@ export function AnnouncementsPage() {
   const [preview, setPreview] = useState<Announcement | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const list = [...data.announcements].sort((a, b) => (a.order || 0) - (b.order || 0));
+  // 与前台、接口保持一致：发布日期倒序，同一天按 order 倒序（order 随新建递增）
+  const list = [...data.announcements].sort((a, b) => {
+    const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
+    if (dateDiff !== 0) return dateDiff;
+    return (b.order || 0) - (a.order || 0);
+  });
 
   const save = async () => {
     if (!editing) return;

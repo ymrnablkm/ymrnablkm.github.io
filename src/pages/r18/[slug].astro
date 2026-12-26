@@ -1,0 +1,240 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getCollection, render } from 'astro:content';
+import { isPostVisible } from '../../lib/site';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('r18');
+  // 草稿与已下架不生成页面，也不会进入 Sitemap
+  return posts.filter(isPostVisible).map((post) => ({
+    params: { slug: post.id },
+    props: { post },
+  }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+const dateText = post.data.date.toISOString().slice(0, 10);
+---
+
+<Layout
+  title={`${post.data.title} · R18 专区`}
+  description="R18 专区内容，仅限成年人浏览"
+  noindex
+  hideBottomNav
+>
+  <div class="r18-wrap">
+    <nav class="r18-crumb">
+      <a href="/me/">我的</a>
+      <span aria-hidden="true">/</span>
+      <a href="/r18/" rel="nofollow" data-astro-prefetch="false">R18 专区</a>
+    </nav>
+
+    <section class="r18-gate" data-r18-gate role="dialog" aria-modal="true" aria-labelledby="r18-gate-title">
+      <h1 id="r18-gate-title" class="r18-gate-title">年龄确认</h1>
+      <p class="r18-gate-text">本页面属于 R18 专区，仅限年满 18 周岁的成年人浏览。</p>
+      <div class="r18-gate-actions">
+        <a class="r18-btn" href="/me/">我未满 18 岁，返回</a>
+        <button class="r18-btn r18-btn-primary" type="button" data-r18-agree>
+          我已年满 18 岁，继续
+        </button>
+      </div>
+    </section>
+
+    <article class="r18-body" data-r18-body tabindex="-1" hidden>
+      <header class="r18-head">
+        <h1>{post.data.title}</h1>
+        <p>{dateText}{post.data.tags.length > 0 && <span> · {post.data.tags.slice(0, 4).join(' / ')}</span>}</p>
+        {post.data.description && <p class="r18-sub">{post.data.description}</p>}
+      </header>
+
+      <div class="markdown-body r18-content">
+        <Content />
+      </div>
+
+      {post.data.resources.length > 0 && (
+        <div class="r18-res">
+          {post.data.resources
+            .filter((item) => item.visible && item.url)
+            .map((item) => (
+              <a class="r18-res-item" href={item.url} rel="nofollow noopener" target="_blank">
+                <span>{item.buttonText || item.name || '点我下载'}</span>
+                {item.code && <span class="r18-res-code">提取码：{item.code}</span>}
+                {item.password && <span class="r18-res-code">密码：{item.password}</span>}
+              </a>
+            ))}
+        </div>
+      )}
+
+      <p class="r18-note">
+        本页为独立专区内容，不进入首页、分类、搜索与 Sitemap；noindex 与 robots 仅用于降低收录，不代表访问权限验证。
+      </p>
+    </article>
+  </div>
+
+  <script is:inline>
+    (function () {
+      var KEY = 'ay-r18-ok';
+      var body = document.querySelector('[data-r18-body]');
+      var gate = document.querySelector('[data-r18-gate]');
+      if (!body || !gate) return;
+      var agreed = false;
+      try {
+        agreed = sessionStorage.getItem(KEY) === '1';
+      } catch (error) {
+        agreed = false;
+      }
+      if (agreed) {
+        body.hidden = false;
+        gate.hidden = true;
+      }
+      var agree = document.querySelector('[data-r18-agree]');
+      if (agree) {
+        agree.addEventListener('click', function () {
+          try {
+            sessionStorage.setItem(KEY, '1');
+          } catch (error) {
+            /* 无痕模式下忽略 */
+          }
+          body.hidden = false;
+          gate.hidden = true;
+          body.focus();
+        });
+      }
+    })();
+  </script>
+
+  <style>
+    .r18-wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding-bottom: 24px;
+    }
+
+    .r18-crumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-crumb a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .r18-gate {
+      padding: 22px 20px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 18px;
+      background: rgba(23, 23, 23, 0.62);
+    }
+
+    .r18-gate-title {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--mono-text);
+      margin-bottom: 8px;
+    }
+
+    .r18-gate-text {
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--mono-text-secondary);
+    }
+
+    .r18-gate-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .r18-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--mono-text);
+      font-size: 13.5px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .r18-btn-primary {
+      background: #f0f0f0;
+      color: #0b0b0b;
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    .r18-head h1 {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.4;
+      color: var(--mono-text);
+      margin-bottom: 8px;
+    }
+
+    .r18-head p {
+      font-size: 12.5px;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-sub {
+      margin-top: 10px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--mono-text-secondary);
+    }
+
+    .r18-content {
+      margin-top: 14px;
+      padding: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      border-radius: 16px;
+      background: rgba(23, 23, 23, 0.55);
+    }
+
+    .r18-res {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .r18-res-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--mono-text);
+      font-size: 13.5px;
+      text-decoration: none;
+    }
+
+    .r18-res-code {
+      font-size: 12px;
+      color: var(--mono-text-muted);
+    }
+
+    .r18-note {
+      margin-top: 16px;
+      font-size: 11.5px;
+      line-height: 1.7;
+      color: var(--mono-text-muted);
+    }
+  </style>
+</Layout>

@@ -243,12 +243,13 @@ export const profile: Profile = {
 };
 
 // 公告与普通文章完全分离：只读取 content/announcements.json 中已发布的内容
+// 排序：发布日期倒序（最新在最上），同一天按 order 倒序（order 随新建递增）
 export const announcements: Announcement[] = (Array.isArray(announcementsData) ? announcementsData : [])
   .filter((item) => item && item.status === 'published' && item.title)
   .sort((a, b) => {
-    const orderDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
-    if (orderDiff !== 0) return orderDiff;
-    return String(b.date).localeCompare(String(a.date));
+    const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
+    if (dateDiff !== 0) return dateDiff;
+    return (Number(b.order) || 0) - (Number(a.order) || 0);
   });
 
 export function announcementById(id: string) {

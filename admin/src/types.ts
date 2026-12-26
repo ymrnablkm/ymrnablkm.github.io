@@ -225,6 +225,8 @@ export interface Bootstrap {
   announcements: Announcement[];
   announcementsSha: string | null;
   posts: Post[];
+  /** R18 专区独立集合，与 posts 物理隔离 */
+  r18Posts: Post[];
   pages: Page[];
   trash: TrashItem[];
   media: MediaItem[];

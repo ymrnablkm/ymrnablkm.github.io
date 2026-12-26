@@ -8,6 +8,7 @@ import { Login, devLogin } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { PostsPage } from './pages/Posts';
 import { PostEdit } from './pages/PostEdit';
+import { R18PostsPage } from './pages/R18Posts';
 import { CategoriesPage } from './pages/Categories';
 import { AnnouncementsPage } from './pages/Announcements';
 import { ProfilePage } from './pages/Profile';
@@ -32,6 +33,9 @@ import { AccountPage } from './pages/AccountPage';
 function routeTitle(route: string) {
   if (route === '/posts/new') return '新建文章';
   if (route.startsWith('/posts/')) return '编辑文章';
+  if (route === '/r18') return 'R18 专区';
+  if (route === '/r18/new') return '新建 R18 内容';
+  if (route.startsWith('/r18/')) return '编辑 R18 内容';
   if (route === '/pages/new') return '新建页面';
   if (route.startsWith('/pages/')) return '编辑页面';
   const match = MENU.find((item) => item.path === route);
@@ -125,6 +129,10 @@ export default function App() {
   if (route === '/posts') page = <PostsPage />;
   else if (route === '/posts/new') page = <PostEdit key="new" slug="new" />;
   else if (route.startsWith('/posts/')) page = <PostEdit key={route} slug={decodeURIComponent(route.slice(7))} />;
+  else if (route === '/r18') page = <R18PostsPage />;
+  else if (route === '/r18/new') page = <PostEdit key="r18-new" slug="new" scope="r18" />;
+  else if (route.startsWith('/r18/'))
+    page = <PostEdit key={route} slug={decodeURIComponent(route.slice(5))} scope="r18" />;
   else if (route === '/categories') page = <CategoriesPage />;
   else if (route === '/announcements') page = <AnnouncementsPage />;
   else if (route === '/profile') page = <ProfilePage />;

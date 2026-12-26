@@ -21,9 +21,7 @@ const downloadSchema = z.object({
   visible: z.boolean().default(true),
 });
 
-const posts = defineCollection({
-  loader: glob({ pattern: '**/*.md', base: './content/posts' }),
-  schema: z.object({
+const postSchema = z.object({
     title: z.string(),
     date: z.coerce.date(),
     description: z.string().optional(),
@@ -50,7 +48,17 @@ const posts = defineCollection({
     seoDescription: z.string().optional(),
     keywords: z.array(z.string()).default([]),
     resources: z.array(downloadSchema).default([]),
-  }),
+});
+
+const posts = defineCollection({
+  loader: glob({ pattern: '**/*.md', base: './content/posts' }),
+  schema: postSchema,
+});
+
+// R18 专区：独立目录，普通文章集合不会读到，前台首页/分类/搜索也不会加载
+const r18 = defineCollection({
+  loader: glob({ pattern: '**/*.md', base: './content/r18' }),
+  schema: postSchema,
 });
 
 const pages = defineCollection({
@@ -69,4 +77,4 @@ const pages = defineCollection({
   }),
 });
 
-export const collections = { posts, pages };
+export const collections = { posts, r18, pages };

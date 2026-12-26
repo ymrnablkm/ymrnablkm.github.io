@@ -18,6 +18,7 @@ import {
 // eslint-disable-next-line
 import {
   POSTS_DIR,
+  R18_DIR,
   PAGES_DIR,
   TRASH_DIR,
   MEDIA_DIR,
@@ -35,6 +36,7 @@ import {
   parseTrashFile,
   serializeTrashFile,
   isSafeRelativePath,
+  isAnnouncementCategory,
 } from './lib/content.js';
 
 const DEFAULT_SITE = {
@@ -326,12 +328,12 @@ async function writeJsonFile(store, path, data, message, sha) {
   return store.putFile(path, `${JSON.stringify(data, null, 2)}\n`, message, sha || undefined);
 }
 
-async function listPostFiles(store) {
-  const items = await store.listDir(POSTS_DIR);
+async function listPostFiles(store, dir = POSTS_DIR) {
+  const items = await store.listDir(dir);
   return items.filter((item) => item.type !== 'dir' && /\.md$/i.test(item.name));
 }
 
-async function loadPosts(store) {
+async function loadPosts(store, dir = POSTS_DIR) {
   const pinnedOf = (post) => Boolean(post.pinnedHome || post.pinnedCategory);
   const sortPosts = (posts) =>
     posts.sort((a, b) => {
@@ -341,7 +343,7 @@ async function loadPosts(store) {
 
   // 优先一次性批量读取目录（1 个子请求），避免几十篇文章逐个请求 GitHub
   if (typeof store.getFilesText === 'function') {
-    const files = await store.getFilesText(POSTS_DIR);
+    const files = await store.getFilesText(dir);
     if (files) {
       const posts = files
         .filter((file) => /\.md$/i.test(file.name))
@@ -360,11 +362,11 @@ async function loadPosts(store) {
     }
   }
 
-  const files = await listPostFiles(store);
+  const files = await listPostFiles(store, dir);
   const posts = await Promise.all(
     files.map(async (file) => {
       try {
-        const content = await store.getFile(`${POSTS_DIR}/${file.name}`);
+        const content = await store.getFile(`${dir}/${file.name}`);
         if (!content) return null;
         const slug = file.name.replace(/\.md$/i, '');
         const post = parsePostFile(content.text, slug);
@@ -1162,8 +1164,9 @@ export async function handleApi(request, env, store) {
         readJsonFile(store, 'content/nav.json', []),
         readJsonFile(store, 'content/announcements.json', []),
       ]);
-      const [posts, pages, trash, media, status] = await Promise.all([
+      const [posts, r18Posts, pages, trash, media, status] = await Promise.all([
         loadPosts(store),
+        loadPosts(store, R18_DIR),
         loadPages(store),
         loadTrash(store),
         loadMedia(store),
@@ -1206,6 +1209,7 @@ export async function handleApi(request, env, store) {
         announcements: Array.isArray(announcementFile.data) ? announcementFile.data : [],
         announcementsSha: announcementFile.sha,
         posts,
+        r18Posts,
         pages,
         trash,
         media,
@@ -1626,7 +1630,12 @@ export async function handleApi(request, env, store) {
       const list = Array.isArray(file.data) ? file.data : [];
 
       if (parts.length === 1 && method === 'GET') {
-        const sorted = [...list].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+        // 最新公告排最前：先按发布日期倒序，同一天再按 order 倒序（order 随新建递增）
+        const sorted = [...list].sort((a, b) => {
+          const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
+          if (dateDiff !== 0) return dateDiff;
+          return (Number(b.order) || 0) - (Number(a.order) || 0);
+        });
         return ok({ announcements: sorted, sha: file.sha });
       }
 
@@ -1682,65 +1691,90 @@ export async function handleApi(request, env, store) {
       }
     }
 
-    // ---------- 文章 ----------
+    // ---------- 文章（普通 / R18 双作用域，物理目录隔离） ----------
     if (parts[0] === 'posts') {
+      // scope=r18 时读写 content/r18，其余一律读写 content/posts，两者互不可见
+      const scope = url.searchParams.get('scope') === 'r18' ? 'r18' : 'normal';
+      const dir = scope === 'r18' ? R18_DIR : POSTS_DIR;
+      const scopeLabel = scope === 'r18' ? 'R18 内容' : '文章';
+      // 作用域规则：R18 不进入分类/置顶/推荐/热门；普通文章不允许占用公告分类
+      const scopeError = (post) => {
+        if (scope === 'r18') {
+          post.category = '';
+          post.featured = false;
+          post.pinned = false;
+          post.pinnedHome = false;
+          post.pinnedCategory = false;
+          post.hotPinned = false;
+          return '';
+        }
+        if (isAnnouncementCategory(post.category)) {
+          return '公告请使用「公告管理」发布，普通文章不能保存到公告分类。';
+        }
+        return '';
+      };
+
       if (parts.length === 1 && method === 'GET') {
-        return ok({ posts: await loadPosts(store) });
+        return ok({ posts: await loadPosts(store, dir) });
       }
       if (parts.length === 1 && method === 'POST') {
         const body = await readJson(request);
         if (!body || !body.post) return fail('缺少文章数据');
         const post = normalizePost(body.post, body.post.body || '', '');
+        const ruleError = scopeError(post);
+        if (ruleError) return fail(ruleError, 400);
         post.slug = normalizeSlug(body.slug || post.title, 'post');
         post.date = toDateString(body.post.date);
-        const filePath = `${POSTS_DIR}/${post.slug}.md`;
+        const filePath = `${dir}/${post.slug}.md`;
         const existing = await store.getFile(filePath);
-        if (existing) return fail(`文章 URL「${post.slug}」已存在，请换一个。`, 409);
-        const result = await store.putFile(filePath, serializePost(post), commitMessage('新建文章', post.title));
+        if (existing) return fail(`${scopeLabel} URL「${post.slug}」已存在，请换一个。`, 409);
+        const result = await store.putFile(filePath, serializePost(post), commitMessage(`新建${scopeLabel}`, post.title));
         return ok({ slug: post.slug, sha: result.sha, commit: result.commit });
       }
       if (parts.length === 2) {
         const slug = decodeURIComponent(parts[1]);
-        const filePath = `${POSTS_DIR}/${slug}.md`;
+        const filePath = `${dir}/${slug}.md`;
         if (method === 'GET') {
           const file = await store.getFile(filePath);
-          if (!file) return fail('文章不存在', 404);
+          if (!file) return fail(`${scopeLabel}不存在`, 404);
           return ok({ post: parsePostFile(file.text, slug), sha: file.sha });
         }
         if (method === 'PUT') {
           const body = await readJson(request);
           if (!body || !body.post) return fail('缺少文章数据');
           const current = await store.getFile(filePath);
-          if (!current) return fail('文章不存在，可能已被删除', 404);
+          if (!current) return fail(`${scopeLabel}不存在，可能已被删除`, 404);
           const post = normalizePost(body.post, body.post.body || '', slug);
+          const ruleError = scopeError(post);
+          if (ruleError) return fail(ruleError, 400);
           post.date = toDateString(body.post.date);
           const nextSlug = normalizeSlug(body.newSlug || body.post.slug || slug, slug);
           post.slug = nextSlug;
           if (nextSlug === slug) {
-            const result = await store.putFile(filePath, serializePost(post), commitMessage('更新文章', post.title), body.sha || current.sha);
+            const result = await store.putFile(filePath, serializePost(post), commitMessage(`更新${scopeLabel}`, post.title), body.sha || current.sha);
             return ok({ slug: nextSlug, sha: result.sha, commit: result.commit });
           }
-          const conflict = await store.getFile(`${POSTS_DIR}/${nextSlug}.md`);
-          if (conflict) return fail(`文章 URL「${nextSlug}」已被占用，请换一个。`, 409);
-          const result = await store.putFile(`${POSTS_DIR}/${nextSlug}.md`, serializePost(post), commitMessage('修改文章链接', post.title));
+          const conflict = await store.getFile(`${dir}/${nextSlug}.md`);
+          if (conflict) return fail(`${scopeLabel} URL「${nextSlug}」已被占用，请换一个。`, 409);
+          const result = await store.putFile(`${dir}/${nextSlug}.md`, serializePost(post), commitMessage(`修改${scopeLabel}链接`, post.title));
           await store.deleteFile(filePath, commitMessage('删除旧链接', post.title), body.sha || current.sha);
           return ok({ slug: nextSlug, sha: result.sha, commit: result.commit });
         }
         if (method === 'DELETE') {
           const current = await store.getFile(filePath);
-          if (!current) return fail('文章不存在', 404);
+          if (!current) return fail(`${scopeLabel}不存在`, 404);
           const permanent = url.searchParams.get('permanent') === '1';
           if (permanent) {
-            await store.deleteFile(filePath, commitMessage('彻底删除文章', slug));
+            await store.deleteFile(filePath, commitMessage(`彻底删除${scopeLabel}`, slug));
             return ok({ deleted: true, permanent: true });
           }
           const post = parsePostFile(current.text, slug);
-          const id = `post__${slug}__${Date.now()}`;
+          const id = `${scope === 'r18' ? 'r18' : 'post'}__${slug}__${Date.now()}`;
           const trashContent = serializeTrashFile({
             data: {
               title: post.title,
               originalPath: filePath,
-              type: 'post',
+              type: scope === 'r18' ? 'r18-post' : 'post',
               slug,
               deletedAt: new Date().toISOString(),
               category: post.category,
