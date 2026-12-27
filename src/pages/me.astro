@@ -1,18 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import { getCollection } from 'astro:content';
-import { profile, announcements, site, isPostVisible } from '../lib/site';
-
-const posts = (await getCollection('posts')).filter(isPostVisible);
-const index = posts.map((post) => ({
-  slug: post.id,
-  title: post.data.title,
-  description: post.data.description || '',
-  date: post.data.date.toISOString().slice(0, 10),
-}));
+import { profile, announcements, site } from '../lib/site';
 
 const announcementIds = announcements.map((item) => item.id).join(',');
-const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
 ---
 
 <Layout title="我的" description={`${site.name} · 个人空间`} noindex>
@@ -35,36 +25,6 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       <span class="me-unread" data-ann-unread hidden>0</span>
       <span class="me-entry-arrow" aria-hidden="true">›</span>
     </a>
-
-    <!-- 我的收藏 -->
-    <section class="me-section" data-favorites-section>
-      <div class="me-section-head">
-        <h2><a class="me-title-link" href="/me/favorites">我的收藏 <em data-fav-count>0</em></a></h2>
-        <div class="me-section-actions">
-          <a class="me-view-all" href="/me/favorites">查看全部 ›</a>
-          <button type="button" class="me-text-btn" data-clear-favorites>清空</button>
-        </div>
-      </div>
-      <div class="me-list" data-favorites-list></div>
-      <p class="me-empty" data-favorites-empty hidden>还没有收藏任何文章</p>
-    </section>
-
-    <!-- 浏览历史 -->
-    <section class="me-section" data-history-section>
-      <div class="me-section-head">
-        <h2><a class="me-title-link" href="/me/history">浏览历史 <em data-history-count>0</em></a></h2>
-        <div class="me-section-actions">
-          <label class="me-switch">
-            <input type="checkbox" data-history-toggle checked />
-            <span>记录</span>
-          </label>
-          <a class="me-view-all" href="/me/history">查看全部 ›</a>
-          <button type="button" class="me-text-btn" data-clear-history>清空</button>
-        </div>
-      </div>
-      <div class="me-list" data-history-list></div>
-      <p class="me-empty" data-history-empty hidden>还没有浏览记录</p>
-    </section>
 
     <!-- 关于本站 -->
     <section class="me-section">
@@ -136,156 +96,15 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
     </div>
   </div>
 
-  <script type="application/json" id="postIndex" set:html={indexJson}></script>
-
   <script>
     import {
       buildPersonalBackup,
-      clearFavorites,
-      clearHistory,
       importPersonalBackup,
       loadAnnouncementRead,
-      loadFavorites,
-      loadHistory,
-      loadSettings,
       migrateAnnouncementRead,
       personalBackupFileName,
       pruneAnnouncementRead,
-      removeFavorite,
-      removeHistory,
-      setHistoryEnabled,
-      type FavoriteEntry,
-      type HistoryEntry,
     } from '../lib/personal';
-
-    const indexRaw = document.getElementById('postIndex')?.textContent || '[]';
-    let postIndex: Record<string, { slug: string; title: string; description: string; date: string }> = {};
-    try {
-      const list = JSON.parse(indexRaw);
-      if (Array.isArray(list)) {
-        list.forEach((item) => {
-          if (item && item.slug) postIndex[item.slug] = item;
-        });
-      }
-    } catch (error) {
-      postIndex = {};
-    }
-
-    const fmtDate = (value: number) => {
-      if (!value) return '';
-      const date = new Date(value);
-      if (Number.isNaN(date.getTime())) return '';
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    };
-
-    function itemHtml(
-      entry: { slug: string; title: string; description?: string },
-      meta: string,
-      kind: 'fav' | 'history'
-    ) {
-      const live = postIndex[entry.slug];
-      const title = live?.title || entry.title || entry.slug;
-      const description = live?.description || entry.description || '';
-      const valid = Boolean(live);
-      const note = [kind === 'history' ? meta : '', valid ? '' : '文章已失效']
-        .filter(Boolean)
-        .join(' · ');
-      return `
-        <div class="me-item" data-slug="${escapeAttr(entry.slug)}">
-          <span class="me-item-main">
-            ${
-              valid
-                ? `<a class="me-item-title" href="/posts/${encodeURIComponent(entry.slug)}">${escapeHtml(title)}</a>`
-                : `<span class="me-item-title is-invalid">${escapeHtml(title)}</span>`
-            }
-            ${description ? `<span class="me-item-desc">${escapeHtml(description)}</span>` : ''}
-            ${note ? `<span class="me-item-meta">${escapeHtml(note)}</span>` : ''}
-          </span>
-          <button type="button" class="me-item-remove" data-remove-${kind} aria-label="移除">✕</button>
-        </div>`;
-    }
-
-    function escapeHtml(value: string) {
-      return String(value).replace(/[&<>"']/g, (ch) => {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch;
-      });
-    }
-
-    function escapeAttr(value: string) {
-      return escapeHtml(value).replace(/`/g, '&#96;');
-    }
-
-    const favoritesList = document.querySelector<HTMLElement>('[data-favorites-list]');
-    const favoritesEmpty = document.querySelector<HTMLElement>('[data-favorites-empty]');
-    const favoritesCount = document.querySelector<HTMLElement>('[data-fav-count]');
-    const historyList = document.querySelector<HTMLElement>('[data-history-list]');
-    const historyEmpty = document.querySelector<HTMLElement>('[data-history-empty]');
-    const historyCount = document.querySelector<HTMLElement>('[data-history-count]');
-    const historyToggle = document.querySelector<HTMLInputElement>('[data-history-toggle]');
-
-    function renderFavorites() {
-      const list = loadFavorites();
-      if (favoritesCount) favoritesCount.textContent = String(list.length);
-      if (favoritesList) {
-        favoritesList.innerHTML = list
-          .slice(0, 3)
-          .map((item: FavoriteEntry) => itemHtml(item, fmtDate(item.savedAt), 'fav'))
-          .join('');
-      }
-      if (favoritesEmpty) favoritesEmpty.hidden = list.length > 0;
-    }
-
-    function renderHistory() {
-      const list = loadHistory();
-      if (historyCount) historyCount.textContent = String(list.length);
-      if (historyList) {
-        historyList.innerHTML = list
-          .slice(0, 3)
-          .map((item: HistoryEntry) => itemHtml(item, fmtDate(item.viewedAt), 'history'))
-          .join('');
-      }
-      if (historyEmpty) historyEmpty.hidden = list.length > 0;
-    }
-
-    document.querySelector('[data-clear-favorites]')?.addEventListener('click', () => {
-      if (!loadFavorites().length) return;
-      if (!window.confirm('确定清空全部收藏吗？此操作不可恢复。')) return;
-      clearFavorites();
-      renderFavorites();
-    });
-
-    document.querySelector('[data-clear-history]')?.addEventListener('click', () => {
-      if (!loadHistory().length) return;
-      if (!window.confirm('确定清空全部浏览历史吗？')) return;
-      clearHistory();
-      renderHistory();
-    });
-
-    favoritesList?.addEventListener('click', (event) => {
-      const target = (event.target as HTMLElement).closest('[data-remove-fav]');
-      if (!target) return;
-      const row = target.closest('[data-slug]') as HTMLElement | null;
-      if (!row?.dataset.slug) return;
-      removeFavorite(row.dataset.slug);
-      renderFavorites();
-    });
-
-    historyList?.addEventListener('click', (event) => {
-      const target = (event.target as HTMLElement).closest('[data-remove-history]');
-      if (!target) return;
-      const row = target.closest('[data-slug]') as HTMLElement | null;
-      if (!row?.dataset.slug) return;
-      removeHistory(row.dataset.slug);
-      renderHistory();
-    });
-
-    if (historyToggle) {
-      historyToggle.checked = loadSettings().historyEnabled;
-      historyToggle.addEventListener('change', () => {
-        setHistoryEnabled(historyToggle.checked);
-      });
-    }
 
     // 公告未读提示
     const annEntry = document.querySelector<HTMLElement>('[data-ann-entry]');
@@ -359,9 +178,6 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       try {
         const text = await file.text();
         const result = importPersonalBackup(text, mode);
-        renderFavorites();
-        renderHistory();
-        if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
         setStatus(`导入成功：收藏 ${result.favorites} 条，浏览历史 ${result.history} 条`);
       } catch (error) {
         setStatus((error as Error).message || '导入失败，现有数据未被修改', true);
@@ -369,31 +185,13 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
         fileInput.value = '';
       }
     });
-
-    window.addEventListener('pageshow', () => {
-      renderFavorites();
-      renderHistory();
-      if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
-    });
-
-    window.addEventListener('storage', (event) => {
-      if (event.key && event.key !== 'ay_favorites_v1' && event.key !== 'ay_history_v1' && event.key !== 'ay_personal_settings_v1') {
-        return;
-      }
-      renderFavorites();
-      renderHistory();
-      if (historyToggle) historyToggle.checked = loadSettings().historyEnabled;
-    });
-
-    renderFavorites();
-    renderHistory();
   </script>
 
   <style>
     .me-stack {
       display: flex;
       flex-direction: column;
-      gap: 24px;
+      gap: 14px;
       max-width: 760px;
       margin: 0 auto;
     }
@@ -527,7 +325,7 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
     .me-section {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
 
     .me-section-head {
@@ -543,42 +341,6 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
       color: var(--mono-text);
     }
 
-    .me-section-head em {
-      font-style: normal;
-      font-size: 12px;
-      color: var(--mono-text-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .me-title-link {
-      color: inherit;
-      text-decoration: none;
-    }
-
-    .me-title-link:hover {
-      text-decoration: underline;
-    }
-
-    .me-view-all {
-      font-size: 12.5px;
-      color: var(--mono-text-secondary);
-      text-decoration: none;
-      white-space: nowrap;
-    }
-
-    .me-view-all:hover {
-      color: var(--mono-text);
-      text-decoration: underline;
-    }
-
-    .me-section-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-
     .me-text-btn {
       border: none;
       background: none;
@@ -590,97 +352,6 @@ const indexJson = JSON.stringify(index).replace(/</g, '\\u003c');
 
     .me-text-btn:hover {
       color: var(--mono-text);
-    }
-
-    .me-switch {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 12px;
-      color: var(--mono-text-muted);
-    }
-
-    .me-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    :global(.me-item) {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 13px 14px;
-      border: 1px solid rgba(255, 255, 255, 0.075);
-      border-radius: 16px;
-      background: rgba(22, 22, 22, 0.5);
-    }
-
-    :global(.me-item-main) {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-      flex: 1;
-    }
-
-    :global(.me-item-title) {
-      font-size: 15px;
-      font-weight: 600;
-      line-height: 1.45;
-      color: var(--mono-text);
-      text-decoration: none;
-      word-break: break-word;
-    }
-
-    :global(.me-item-title:hover) {
-      text-decoration: underline;
-    }
-
-    :global(.me-item-title.is-invalid) {
-      color: var(--mono-text-muted);
-    }
-
-    :global(.me-item-desc) {
-      font-size: 12.5px;
-      line-height: 1.55;
-      color: var(--mono-text-secondary);
-      overflow: hidden;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      word-break: break-word;
-    }
-
-    :global(.me-item-meta) {
-      font-size: 11.5px;
-      color: var(--mono-text-muted);
-    }
-
-    :global(.me-item-remove) {
-      flex: 0 0 auto;
-      width: 28px;
-      height: 28px;
-      margin-top: -2px;
-      border: none;
-      border-radius: 999px;
-      background: transparent;
-      color: var(--mono-text-muted);
-      cursor: pointer;
-    }
-
-    :global(.me-item-remove:hover) {
-      background: var(--mono-surface-soft);
-      color: var(--mono-text);
-    }
-
-    .me-empty {
-      padding: 28px 12px;
-      text-align: center;
-      font-size: 13px;
-      color: var(--mono-text-muted);
-      border: 1px dashed var(--mono-border);
-      border-radius: 14px;
     }
 
     .me-note {
