@@ -118,12 +118,11 @@ function stripImageRef(text: string, src: string) {
     .trim();
 }
 
-export function PostEdit({ slug, scope }: { slug: string; scope?: 'r18' }) {
+export function PostEdit({ slug }: { slug: string }) {
   const { data } = useData();
   const isNew = slug === 'new';
-  const listUrl = scope === 'r18' ? '/r18' : '/posts';
-  const source = scope === 'r18' ? data.r18Posts : data.posts;
-  const original = isNew ? null : source.find((item) => item.slug === slug) || null;
+  const listUrl = '/posts';
+  const original = isNew ? null : data.posts.find((item) => item.slug === slug) || null;
 
   if (!isNew && !original) {
     return (
@@ -139,17 +138,15 @@ export function PostEdit({ slug, scope }: { slug: string; scope?: 'r18' }) {
     );
   }
 
-  return <PostEditor key={slug} slug={slug} original={original} scope={scope} />;
+  return <PostEditor key={slug} slug={slug} original={original} />;
 }
 
-function PostEditor({ slug, original, scope }: { slug: string; original: Post | null; scope?: 'r18' }) {
+function PostEditor({ slug, original }: { slug: string; original: Post | null }) {
   const { data, refresh } = useData();
   const toast = useToast();
   const confirm = useConfirm();
   const isNew = slug === 'new';
-  const isR18 = scope === 'r18';
-  const listUrl = isR18 ? '/r18' : '/posts';
-  const scopeQuery = isR18 ? '?scope=r18' : '';
+  const listUrl = '/posts';
 
   const [post, setPost] = useState<Post>(() => (original ? { ...original } : emptyPost()));
   const [error, setError] = useState('');
@@ -347,12 +344,9 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
     // 发布前检查：只做提醒，不改动用户填写的内容
     if (publish) {
       const warnings: string[] = [];
-      // R18 内容不参与分类、精选与置顶，因此不检查分类
-      if (!isR18) {
-        if (!post.category) warnings.push('还没有选择分类');
-        else if (!data.categories.some((item) => item.slug === post.category || item.id === post.category)) {
-          warnings.push('当前分类在分类管理中已不存在，请重新选择');
-        }
+      if (!post.category) warnings.push('还没有选择分类');
+      else if (!data.categories.some((item) => item.slug === post.category || item.id === post.category)) {
+        warnings.push('当前分类在分类管理中已不存在，请重新选择');
       }
       if (!post.cover.trim()) warnings.push('还没有封面图片');
       if (post.description.trim().length > 200) warnings.push('文章简介超过 200 字，列表和搜索摘要里可能被截断');
@@ -378,14 +372,6 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
     }
 
     const nextPost = { ...post, draft: publish === undefined ? post.draft : !publish };
-    // R18 作用域强制规则：保留 R18 子分类，但不参与精选/置顶/热门（服务端同样会校验）
-    if (isR18) {
-      nextPost.featured = false;
-      nextPost.pinned = false;
-      nextPost.pinnedHome = false;
-      nextPost.pinnedCategory = false;
-      nextPost.hotPinned = false;
-    }
     // 手动发布时清除定时时间，避免定时任务重复处理
     if (publish) {
       nextPost.scheduledAt = '';
@@ -421,25 +407,25 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
     setError('');
     try {
       if (isNew) {
-        const result = await api<{ slug: string }>(`posts${scopeQuery}`, {
+        const result = await api<{ slug: string }>('posts', {
           method: 'POST',
           body: { post: nextPost, slug: nextPost.slug || nextPost.title },
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
         clearPending();
-        toast(isR18 ? 'R18 内容已创建' : '文章已创建并同步到 GitHub', 'success');
+        toast('文章已创建并同步到 GitHub', 'success');
         await refresh();
         navigate(`${listUrl}/${result.slug}`);
       } else {
-        const result = await api<{ slug: string; sha: string }>(`posts/${slug}${scopeQuery}`, {
+        const result = await api<{ slug: string; sha: string }>(`posts/${slug}`, {
           method: 'PUT',
           body: { post: nextPost, sha: post.sha, newSlug: nextPost.slug || slug },
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
         clearPending();
-        toast(isR18 ? 'R18 内容已保存' : '已保存并同步到 GitHub', 'success');
+        toast('已保存并同步到 GitHub', 'success');
         await refresh();
         if (result.slug !== slug) navigate(`${listUrl}/${result.slug}`);
         else {
@@ -483,7 +469,7 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
     });
     if (!ok) return;
     try {
-      await api(`posts/${slug}${scopeQuery}`, { method: 'DELETE' });
+      await api(`posts/${slug}`, { method: 'DELETE' });
       localStorage.removeItem(backupKey);
       toast('已移入回收站', 'success');
       await refresh();
@@ -626,7 +612,7 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
 
       <div className="card">
         <div className="card-head">
-          <h2>{isNew ? (isR18 ? '新建 R18 内容' : '新建文章') : isR18 ? '编辑 R18 内容' : '编辑文章'}</h2>
+          <h2>{isNew ? '新建文章' : '编辑文章'}</h2>
           <span className={`badge ${post.offline ? 'gray' : post.draft ? (scheduledFuture ? 'orange' : 'gray') : 'green'}`}>
             {post.offline ? '已下架' : post.draft ? (scheduledFuture ? '定时发布' : '草稿') : '已发布'}
           </span>
@@ -717,64 +703,41 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
               )}
             </div>
 
-            {!isR18 && (
-              <div className="field">
-                <label>分类（大分类 / 子分类）</label>
-                <div className="grid-2">
-                  <select
-                    className="select"
-                    value={currentTop?.slug || ''}
-                    onChange={(event) => update('category', event.target.value)}
-                  >
-                    <option value="">未分类</option>
-                    {categoryOptions
-                      .filter((item) => !item.parent)
-                      .map((item) => (
-                        <option key={item.id} value={item.slug}>
-                          {item.icon} {item.name}
-                        </option>
-                      ))}
-                  </select>
-                  <select
-                    className="select"
-                    value={currentCategory?.parent ? post.category : ''}
-                    onChange={(event) => update('category', event.target.value || currentTop?.slug || '')}
-                    disabled={subOptions.length === 0}
-                  >
-                    <option value="">{subOptions.length ? '选择子分类（可选）' : '该大分类没有子分类'}</option>
-                    {subOptions.map((item) => (
+            <div className="field">
+              <label>分类（大分类 / 子分类）</label>
+              <div className="grid-2">
+                <select
+                  className="select"
+                  value={currentTop?.slug || ''}
+                  onChange={(event) => update('category', event.target.value)}
+                >
+                  <option value="">未分类</option>
+                  {categoryOptions
+                    .filter((item) => !item.parent)
+                    .map((item) => (
                       <option key={item.id} value={item.slug}>
                         {item.icon} {item.name}
                       </option>
                     ))}
-                  </select>
-                </div>
-                <p className="muted" style={{ marginTop: 4 }}>
-                  公告由「公告管理」独立发布，这里不再提供公告分类。
-                </p>
-              </div>
-            )}
-            {isR18 && (
-              <div className="field">
-                <label>R18 子分类</label>
+                </select>
                 <select
                   className="select"
-                  value={post.category || ''}
-                  onChange={(event) => update('category', event.target.value)}
+                  value={currentCategory?.parent ? post.category : ''}
+                  onChange={(event) => update('category', event.target.value || currentTop?.slug || '')}
+                  disabled={subOptions.length === 0}
                 >
-                  <option value="">未分类</option>
-                  {(data.r18Categories || []).map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
+                  <option value="">{subOptions.length ? '选择子分类（可选）' : '该大分类没有子分类'}</option>
+                  {subOptions.map((item) => (
+                    <option key={item.id} value={item.slug}>
+                      {item.icon} {item.name}
                     </option>
                   ))}
                 </select>
-                <p className="muted" style={{ marginTop: 4 }}>
-                  R18 子分类独立于普通分类；内容不参与普通首页、分类、精选、热门与置顶。
-                  {(!data.r18Categories || data.r18Categories.length === 0) && ' 还没有子分类，可先在 R18 管理页新增。'}
-                </p>
               </div>
-            )}
+              <p className="muted" style={{ marginTop: 4 }}>
+                公告由「公告管理」独立发布，这里不再提供公告分类。
+              </p>
+            </div>
 
             <div className="field">
               <label>标签（输入后回车添加）</label>
@@ -876,9 +839,8 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
                     </div>
                   </div>
 
-                  {!isR18 && (
-                    <>
-                      <div className="row" style={{ gap: 18 }}>
+                  <>
+                    <div className="row" style={{ gap: 18 }}>
                         <label className="checkbox">
                           <input
                             type="checkbox"
@@ -914,8 +876,7 @@ function PostEditor({ slug, original, scope }: { slug: string; original: Post | 
                       <p className="muted" style={{ marginTop: 4 }}>
                         热门栏置顶只影响首页「热门排行」，开启后固定排在榜单前列；未开启的文章按真实阅读数排序。
                       </p>
-                    </>
-                  )}
+                  </>
 
                   <div className="grid-2">
                     <div className="field">

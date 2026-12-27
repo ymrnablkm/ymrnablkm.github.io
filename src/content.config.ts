@@ -55,12 +55,6 @@ const posts = defineCollection({
   schema: postSchema,
 });
 
-// R18 专区：独立目录，普通文章集合不会读到，前台首页/分类/搜索也不会加载
-const r18 = defineCollection({
-  loader: glob({ pattern: '**/*.md', base: './content/r18' }),
-  schema: postSchema,
-});
-
 const pages = defineCollection({
   loader: glob({ pattern: '**/*.md', base: './content/pages' }),
   schema: z.object({
@@ -77,4 +71,4 @@ const pages = defineCollection({
   }),
 });
 
-export const collections = { posts, r18, pages };
+export const collections = { posts, pages };

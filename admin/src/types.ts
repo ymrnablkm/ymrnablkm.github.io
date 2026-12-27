@@ -225,10 +225,6 @@ export interface Bootstrap {
   announcements: Announcement[];
   announcementsSha: string | null;
   posts: Post[];
-  /** R18 专区独立集合，与 posts 物理隔离 */
-  r18Posts: Post[];
-  /** R18 子分类（独立文件 content/r18-categories.json） */
-  r18Categories: { id: string; name: string; slug: string; description: string; order: number }[];
   pages: Page[];
   trash: TrashItem[];
   media: MediaItem[];

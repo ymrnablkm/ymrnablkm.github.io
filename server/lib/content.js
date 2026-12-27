@@ -2,8 +2,6 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 export const POSTS_DIR = 'content/posts';
-// R18 专区独立目录：与普通文章物理隔离，普通列表、分类、搜索、首页都不会读取这里
-export const R18_DIR = 'content/r18';
 export const PAGES_DIR = 'content/pages';
 export const TRASH_DIR = 'content/trash';
 export const MEDIA_DIR = 'public/images';
@@ -247,20 +245,6 @@ export function normalizeCategory(item = {}, index = 0) {
   };
 }
 
-// R18 子分类：独立文件、独立体系，不进入普通分类
-export const R18_CATEGORIES_FILE = 'content/r18-categories.json';
-
-export function normalizeR18Category(item = {}, index = 0) {
-  const name = String(item.name || '').trim();
-  const slug = normalizeSlug(item.slug || item.id || name, `r18-${index + 1}`);
-  return {
-    id: String(item.id || slug).trim(),
-    name: name || '未命名分类',
-    slug,
-    description: String(item.description || '').trim(),
-    order: Number(item.order) || index + 1,
-  };
-}
 
 export function normalizeTag(item = {}, index = 0) {
   const name = String(item.name || '').trim();

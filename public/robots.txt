@@ -1,6 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /admin/
-Disallow: /r18/
 
 Sitemap: https://ymrnablkm.github.io/sitemap-index.xml
