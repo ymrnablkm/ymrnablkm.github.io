@@ -12,7 +12,6 @@ resources:
     password: 'AY'
     instructions: '请勿相信任何广告及第三方引导！'
     buttonText: '点我下载'
-    visible: false
 ---
 
 APP：Baka
