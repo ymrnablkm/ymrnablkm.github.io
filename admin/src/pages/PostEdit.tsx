@@ -5,7 +5,7 @@ import type { Post, Resource } from '../types';
 import { MediaPicker } from '../components/MediaPicker';
 import { RichEditor, markdownToHtml } from '../components/RichEditor';
 import { navigate, useConfirm, useToast } from '../components/ui';
-import { uploadImage } from '../lib/upload';
+import { uploadImageWithRetry } from '../lib/upload';
 
 const STATUS_LABELS: Record<Post['status'], string> = {
   normal: '正常',
@@ -164,8 +164,15 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   const [pending, setPending] = useState<PendingImage[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
+  /** 真实阶段提示：上传第几张 / 正在发布，用于手机端清晰展示进度 */
+  const [queueNote, setQueueNote] = useState('');
+  const [phase, setPhase] = useState<'idle' | 'uploading' | 'publishing'>('idle');
   const pendingRef = useRef<PendingImage[]>([]);
   pendingRef.current = pending;
+  // 提交锁：state 更新是异步的，同一帧内连点两次也必须被挡住
+  const inFlightRef = useRef(false);
+  const postRef = useRef<Post>(post);
+  postRef.current = post;
   const coverFileRef = useRef<HTMLInputElement | null>(null);
   const scheduledFuture = Boolean(post.scheduledAt) && beijingTime(post.scheduledAt) > Date.now();
   const initialSnapshot = useRef(JSON.stringify(original || emptyPost()));
@@ -245,7 +252,11 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   const uploadOne = async (item: PendingImage, draft: Post) => {
     patchPending(item.id, { status: 'uploading', error: '' });
     try {
-      const result = await uploadImage(item.file);
+      const result = await uploadImageWithRetry(item.file, {
+        onAttempt: (attempt) => {
+          if (attempt > 1) setQueueNote(`「${item.file.name}」上传失败，正在进行第 ${attempt} 次尝试…`);
+        },
+      });
       patchPending(item.id, { status: 'done', url: result.url, error: '' });
       applyUploadedUrl(draft, item.preview, result.url);
       setPost((prev) => {
@@ -253,48 +264,54 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
         applyUploadedUrl(next, item.preview, result.url);
         return next;
       });
-      return true;
+      return { ok: true, message: '' } as const;
     } catch (err: any) {
-      patchPending(item.id, { status: 'error', error: err?.message || '上传失败' });
-      return false;
+      const message = err?.message || '上传失败';
+      patchPending(item.id, { status: 'error', error: message });
+      return { ok: false, message } as const;
     }
   };
 
-  // 并发上传（最多 3 张），返回失败的文件名
-  const uploadAll = async (draft: Post, items: PendingImage[]) => {
-    if (items.length === 0) return [] as string[];
-    const queue = [...items];
-    const failures: string[] = [];
-    let done = 0;
+  // 顺序上传：一次只发一个请求，避免并发触发 GitHub 单文件提交冲突；
+  // 进度按真实张数推进，失败只记录该张，其余图片继续上传
+  const uploadQueue = async (draft: Post, items: PendingImage[]) => {
+    const failures: { name: string; message: string }[] = [];
+    if (items.length === 0) return failures;
     setUploading(true);
     setUploadProgress({ done: 0, total: items.length });
-    const worker = async () => {
-      for (;;) {
-        const item = queue.shift();
-        if (!item) return;
-        const ok = await uploadOne(item, draft);
-        done += 1;
-        setUploadProgress({ done, total: items.length });
-        if (!ok) failures.push(item.file.name);
+    try {
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index];
+        setQueueNote(`正在上传 ${index + 1}/${items.length} 张图片：${item.file.name}`);
+        const result = await uploadOne(item, draft);
+        if (!result.ok) failures.push({ name: item.file.name, message: result.message });
+        setUploadProgress({ done: index + 1, total: items.length });
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(3, items.length) }, () => worker()));
-    setUploading(false);
+    } finally {
+      setUploading(false);
+    }
     return failures;
   };
 
   const retryPending = async (id: string) => {
-    const item = pending.find((entry) => entry.id === id);
-    if (!item || uploading) return;
-    const draft = { ...post };
-    const ok = await uploadOne(item, draft);
-    if (ok) toast('图片已上传并替换为正式地址', 'success');
-    else toast('这张图片仍然上传失败，可以稍后再试', 'error');
+    const item = pendingRef.current.find((entry) => entry.id === id);
+    if (!item || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setPhase('uploading');
+    try {
+      const failures = await uploadQueue({ ...postRef.current }, [item]);
+      if (failures.length === 0) toast('图片已上传并替换为正式地址', 'success');
+      else toast(`这张图片仍然上传失败：${failures[0].message}`, 'error');
+    } finally {
+      setPhase('idle');
+      setQueueNote('');
+      inFlightRef.current = false;
+    }
   };
 
   const removePending = (id: string) => {
     const item = pending.find((entry) => entry.id === id);
-    if (!item || uploading) return;
+    if (!item || uploading || inFlightRef.current) return;
     URL.revokeObjectURL(item.preview);
     setPending((prev) => prev.filter((entry) => entry.id !== id));
     setPost((prev) => ({
@@ -330,82 +347,89 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
   };
 
   const save = async (publish?: boolean) => {
-    if (saving || uploading) return;
-    if (!post.title.trim()) {
-      setError('请先填写文章标题。');
-      toast('请先填写文章标题', 'error');
-      return;
-    }
-    if (publish && post.body.trim().length < 10) {
-      setError('正文内容太短，至少写一点内容再发布。');
-      toast('正文内容太短，无法发布', 'error');
-      return;
-    }
-    // 发布前检查：只做提醒，不改动用户填写的内容
-    if (publish) {
-      const warnings: string[] = [];
-      if (!post.category) warnings.push('还没有选择分类');
-      else if (!data.categories.some((item) => item.slug === post.category || item.id === post.category)) {
-        warnings.push('当前分类在分类管理中已不存在，请重新选择');
-      }
-      if (!post.cover.trim()) warnings.push('还没有封面图片');
-      if (post.description.trim().length > 200) warnings.push('文章简介超过 200 字，列表和搜索摘要里可能被截断');
-      if (post.description.includes('\n')) warnings.push('文章简介里有换行，前台列表会压成一行显示');
-      const visibleResources = post.resources.filter((item) => item.visible);
-      const downloadCount = visibleResources.filter((item) => item.url.trim()).length;
-      if (downloadCount === 0) warnings.push('资源下载信息中还没有可用的下载地址');
-      visibleResources.forEach((item, index) => {
-        const url = item.url.trim();
-        if (url && !/^https?:\/\//i.test(url)) warnings.push(`第 ${index + 1} 个下载地址不是完整的 http(s) 链接：${url}`);
-        if (/网盘|盘/.test(item.channel) && !item.code.trim() && !item.password.trim()) {
-          warnings.push(`第 ${index + 1} 个网盘资源还没有填写提取码或解压密码`);
-        }
-      });
-      if (warnings.length > 0) {
-        const ok = await confirm({
-          title: '发布前检查',
-          message: `以下内容还没有完善：\n\n- ${warnings.join('\n- ')}\n\n只做提醒，不会修改你填写的内容。仍然要现在发布吗？`,
-          confirmText: '仍然发布',
-        });
-        if (!ok) return;
-      }
-    }
-
-    const nextPost = { ...post, draft: publish === undefined ? post.draft : !publish };
-    // 手动发布时清除定时时间，避免定时任务重复处理
-    if (publish) {
-      nextPost.scheduledAt = '';
-      nextPost.offline = false;
-    }
-
-    // 先统一上传本次插入的本地图片；失败则整体中止，绝不把 blob: 写进文章
-    const usedPending = pending.filter((item) => item.status !== 'done' && isUsedByPost(nextPost, item.preview));
-    const unusedPending = pending.filter((item) => item.status !== 'done' && !isUsedByPost(nextPost, item.preview));
-    if (unusedPending.length > 0) {
-      unusedPending.forEach((item) => URL.revokeObjectURL(item.preview));
-      setPending((prev) => prev.filter((item) => !unusedPending.some((drop) => drop.id === item.id)));
-    }
-    if (usedPending.length > 0) {
-      toast(`正在上传 ${usedPending.length} 张图片…`, 'info');
-      const failures = await uploadAll(nextPost, usedPending);
-      if (failures.length > 0) {
-        setError(
-          `有 ${failures.length} 张图片上传失败：${failures.join('、')}。编辑内容已保留，请在「待上传图片」里单独重试或删除后再保存。`
-        );
-        toast('图片上传失败，本次未提交文章', 'error');
+    // 同步锁：防止连点、异步回调或自动重试造成重复提交
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const base = postRef.current;
+      if (!base.title.trim()) {
+        setError('请先填写文章标题。');
+        toast('请先填写文章标题', 'error');
         return;
       }
-    }
-    const blobRefs = collectBlobRefs(nextPost);
-    if (blobRefs.length > 0) {
-      setError(`还有 ${blobRefs.length} 处临时图片地址（blob:）没有上传完成，已阻止提交。请补齐图片或移除后再试。`);
-      toast('存在临时图片地址，已阻止保存', 'error');
-      return;
-    }
+      if (publish && base.body.trim().length < 10) {
+        setError('正文内容太短，至少写一点内容再发布。');
+        toast('正文内容太短，无法发布', 'error');
+        return;
+      }
+      // 发布前检查：只做提醒，不改动用户填写的内容；封面缺失不再提醒，也不阻止发布
+      if (publish) {
+        const warnings: string[] = [];
+        if (!base.category) warnings.push('还没有选择分类');
+        else if (!data.categories.some((item) => item.slug === base.category || item.id === base.category)) {
+          warnings.push('当前分类在分类管理中已不存在，请重新选择');
+        }
+        if (base.description.trim().length > 200) warnings.push('文章简介超过 200 字，列表和搜索摘要里可能被截断');
+        if (base.description.includes('\n')) warnings.push('文章简介里有换行，前台列表会压成一行显示');
+        const visibleResources = base.resources.filter((item) => item.visible);
+        const downloadCount = visibleResources.filter((item) => item.url.trim()).length;
+        if (downloadCount === 0) warnings.push('资源下载信息中还没有可用的下载地址');
+        visibleResources.forEach((item, index) => {
+          const url = item.url.trim();
+          if (url && !/^https?:\/\//i.test(url)) warnings.push(`第 ${index + 1} 个下载地址不是完整的 http(s) 链接：${url}`);
+          if (/网盘|盘/.test(item.channel) && !item.code.trim() && !item.password.trim()) {
+            warnings.push(`第 ${index + 1} 个网盘资源还没有填写提取码或解压密码`);
+          }
+        });
+        if (warnings.length > 0) {
+          const ok = await confirm({
+            title: '发布前检查',
+            message: `以下内容还没有完善：\n\n- ${warnings.join('\n- ')}\n\n只做提醒，不会修改你填写的内容。仍然要现在发布吗？`,
+            confirmText: '仍然发布',
+          });
+          if (!ok) return;
+        }
+      }
 
-    setSaving(true);
-    setError('');
-    try {
+      const nextPost = { ...base, draft: publish === undefined ? base.draft : !publish };
+      // 手动发布时清除定时时间，避免定时任务重复处理
+      if (publish) {
+        nextPost.scheduledAt = '';
+        nextPost.offline = false;
+      }
+
+      // 统一上传本次插入的本地图片；只有全部成功才会继续提交文章
+      const currentPending = pendingRef.current;
+      const usedPending = currentPending.filter((item) => item.status !== 'done' && isUsedByPost(nextPost, item.preview));
+      const unusedPending = currentPending.filter((item) => item.status !== 'done' && !isUsedByPost(nextPost, item.preview));
+      if (unusedPending.length > 0) {
+        unusedPending.forEach((item) => URL.revokeObjectURL(item.preview));
+        setPending((prev) => prev.filter((item) => !unusedPending.some((drop) => drop.id === item.id)));
+      }
+      if (usedPending.length > 0) {
+        setPhase('uploading');
+        setError('');
+        const failures = await uploadQueue(nextPost, usedPending);
+        if (failures.length > 0) {
+          const detail = failures.map((item) => `《${item.name}》：${item.message}`).join('；');
+          setError(
+            `有 ${failures.length} 张图片上传失败（${detail}）。标题、正文、下载信息与其余已上传图片都已保留；再次点击「保存并发布」只会重试失败的图片。`
+          );
+          toast('图片仍然上传失败，文章暂未提交', 'error');
+          return;
+        }
+      }
+      const blobRefs = collectBlobRefs(nextPost);
+      if (blobRefs.length > 0) {
+        setError(`还有 ${blobRefs.length} 处临时图片地址（blob:）没有上传完成，已阻止提交。请补齐图片或移除后再试。`);
+        toast('存在临时图片地址，已阻止保存', 'error');
+        return;
+      }
+
+      setPhase('publishing');
+      setQueueNote('图片上传完成，正在发布文章…');
+      setSaving(true);
+      setError('');
       if (isNew) {
         const result = await api<{ slug: string }>('posts', {
           method: 'POST',
@@ -414,13 +438,13 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
         clearPending();
-        toast('文章已创建并同步到 GitHub', 'success');
+        toast('文章发布成功', 'success');
         await refresh();
         navigate(`${listUrl}/${result.slug}`);
       } else {
         const result = await api<{ slug: string; sha: string }>(`posts/${slug}`, {
           method: 'PUT',
-          body: { post: nextPost, sha: post.sha, newSlug: nextPost.slug || slug },
+          body: { post: nextPost, sha: postRef.current.sha, newSlug: nextPost.slug || slug },
         });
         localStorage.removeItem(backupKey);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
@@ -438,7 +462,10 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
       setError(err.message || '保存失败');
       toast(err.message || '保存失败', 'error');
     } finally {
+      setPhase('idle');
+      setQueueNote('');
       setSaving(false);
+      inFlightRef.current = false;
     }
   };
 
@@ -549,10 +576,12 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
             <h2>待上传图片（{pending.filter((item) => item.status !== 'done').length}）</h2>
             {uploading && (
               <span className="badge orange">
-                上传中 {uploadProgress.done}/{uploadProgress.total}…
+                正在上传 {uploadProgress.done}/{uploadProgress.total} 张…
               </span>
             )}
-            <span className="muted">已插入正文或封面，保存/发布时自动上传并替换为正式地址</span>
+            <span className="muted">
+              {queueNote || '已插入正文或封面，保存/发布时自动上传并替换为正式地址'}
+            </span>
           </div>
           <div className="card-body stack">
             {uploading && (
@@ -1124,19 +1153,24 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
 
       <div className="card">
         <div className="sticky-actions" style={{ borderRadius: 12 }}>
-          <button className="btn" onClick={() => navigate(listUrl)}>
+          {phase !== 'idle' && (
+            <p className="action-phase" role="status" aria-live="polite">
+              {queueNote || (phase === 'publishing' ? '正在发布文章…' : '正在上传图片…')}
+            </p>
+          )}
+          <button className="btn" onClick={() => navigate(listUrl)} disabled={phase !== 'idle'}>
             返回列表
           </button>
-          <button className="btn" onClick={() => setPreviewOpen(true)}>
+          <button className="btn" onClick={() => setPreviewOpen(true)} disabled={phase !== 'idle'}>
             预览
           </button>
           {!isNew && (
-            <button className="btn btn-danger" onClick={remove} disabled={saving}>
+            <button className="btn btn-danger" onClick={remove} disabled={saving || uploading}>
               删除
             </button>
           )}
           <button className="btn" onClick={() => save()} disabled={saving || uploading}>
-            {uploading ? '上传图片中…' : saving ? '保存中…' : '保存'}
+            {phase === 'uploading' ? '上传图片中…' : saving ? '保存中…' : '保存'}
           </button>
           {post.scheduledAt && (
             <button className="btn" onClick={saveScheduled} disabled={saving || uploading}>
@@ -1144,7 +1178,7 @@ function PostEditor({ slug, original }: { slug: string; original: Post | null })
             </button>
           )}
           <button className="btn btn-primary" onClick={() => save(true)} disabled={saving || uploading}>
-            {uploading ? '上传图片中…' : saving ? '发布中…' : '保存并发布'}
+            {phase === 'uploading' ? '上传图片中…' : phase === 'publishing' || saving ? '发布中…' : '保存并发布'}
           </button>
         </div>
       </div>

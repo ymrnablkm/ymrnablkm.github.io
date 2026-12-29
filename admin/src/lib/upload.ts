@@ -1,5 +1,5 @@
 // 图片压缩与上传（浏览器端）
-import { api } from '../api';
+import { api, ApiError } from '../api';
 
 export function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -56,18 +56,78 @@ export function safeFileName(name: string) {
   return base || 'image';
 }
 
-export async function uploadImage(file: File): Promise<{ url: string; path: string }> {
-  const { dataUrl, ext } = await compressImage(file);
+/** 仓库内路径 → 可访问地址 */
+export function publicImageUrl(path: string) {
+  return `/${String(path).replace(/^public\//, '')}`;
+}
+
+/** 同一张图片（名称+大小+修改时间一致）始终映射到同一路径，重试不会产生重复文件 */
+function fileStamp(file: File) {
+  const raw = `${file.name}|${file.size}|${file.lastModified}`;
+  let hash = 5381;
+  for (let i = 0; i < raw.length; i += 1) hash = ((hash << 5) + hash + raw.charCodeAt(i)) >>> 0;
+  return hash.toString(36);
+}
+
+/** 生成图片在仓库中的固定路径：重试与二次点击都复用同一路径，避免产生重复文件 */
+export function imageUploadPath(file: File, ext: string) {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, '0');
-  const stamp = `${Date.now()}`;
-  const path = `public/images/${now.getFullYear()}/${month}/${stamp}-${safeFileName(file.name)}.${ext}`;
+  return `public/images/${now.getFullYear()}/${month}/${fileStamp(file)}-${safeFileName(file.name)}.${ext}`;
+}
 
-  const data = await api<{ url: string; path: string }>('media', {
-    method: 'POST',
-    body: { path, data: dataUrl },
-  });
-  return { url: data.url, path: data.path };
+export async function uploadImage(
+  file: File,
+  options: { path?: string; timeoutMs?: number } = {}
+): Promise<{ url: string; path: string }> {
+  const { dataUrl, ext } = await compressImage(file);
+  const path = options.path || imageUploadPath(file, ext);
+  try {
+    const data = await api<{ url: string; path: string }>('media', {
+      method: 'POST',
+      body: { path, data: dataUrl },
+      timeoutMs: options.timeoutMs ?? 60_000,
+    });
+    return { url: data.url, path: data.path };
+  } catch (error) {
+    // 上一次请求其实已经写成功（响应丢失后重试会命中同名文件），视为上传成功
+    if (error instanceof ApiError && error.status === 409) {
+      return { url: publicImageUrl(path), path };
+    }
+    throw error;
+  }
+}
+
+/** 可重试的错误：超时/断网（status 0）、408、429、5xx */
+function isRetryable(error: unknown) {
+  const status = error instanceof ApiError ? error.status : 0;
+  if (status === 0 || status === 408 || status === 429) return true;
+  return status >= 500;
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 单张图片上传：最多尝试 3 次，指数退避；不可重试的错误立即抛出 */
+export async function uploadImageWithRetry(
+  file: File,
+  options: { path?: string; attempts?: number; timeoutMs?: number; onAttempt?: (attempt: number, attempts: number) => void } = {}
+): Promise<{ url: string; path: string }> {
+  const attempts = Math.max(1, options.attempts ?? 3);
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    options.onAttempt?.(attempt, attempts);
+    try {
+      return await uploadImage(file, { path: options.path, timeoutMs: options.timeoutMs });
+    } catch (error) {
+      lastError = error;
+      if (!isRetryable(error) || attempt === attempts) break;
+      // 退避：0.8s → 2s，加一点随机抖动，避免多张图片同时重试
+      await sleep(800 * 2 ** (attempt - 1) + Math.floor(Math.random() * 300));
+    }
+  }
+  throw lastError;
 }
 
 const MIME_BY_EXT: Record<string, string> = {

@@ -27,16 +27,27 @@ export function createGitHubStore(env) {
     if (!token) {
       throw new Error('未配置 GITHUB_TOKEN，无法同步到 GitHub');
     }
-    const response = await fetch(`${API}${path}`, {
-      ...options,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'User-Agent': 'aether-yard-cms',
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(options.headers || {}),
-      },
-    });
+    // GitHub 接口偶尔长时间无响应：超时主动中断，让前端能拿到明确错误并重试
+    const signal = options.signal || AbortSignal.timeout(30_000);
+    let response;
+    try {
+      response = await fetch(`${API}${path}`, {
+        ...options,
+        signal,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${token}`,
+          'User-Agent': 'aether-yard-cms',
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(options.headers || {}),
+        },
+      });
+    } catch (error) {
+      if (error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+        throw new Error('GitHub 接口响应超时，请稍后重试');
+      }
+      throw new Error(`GitHub 接口请求失败：${error.message}`);
+    }
     return response;
   }
 

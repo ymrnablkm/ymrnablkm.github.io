@@ -1746,7 +1746,14 @@ export async function handleApi(request, env, store) {
         post.date = toDateString(body.post.date);
         const filePath = `${dir}/${post.slug}.md`;
         const existing = await store.getFile(filePath);
-        if (existing) return fail(`${scopeLabel} URL「${post.slug}」已存在，请换一个。`, 409);
+        if (existing) {
+          // 幂等保护：同 slug 且标题、正文完全一致时，视为同一次发布的重复请求（手机端重试或响应丢失）
+          const saved = parsePostFile(existing.text, post.slug);
+          if (saved.title === post.title && (saved.body || '').trim() === (post.body || '').trim()) {
+            return ok({ slug: post.slug, sha: existing.sha, duplicated: true });
+          }
+          return fail(`${scopeLabel} URL「${post.slug}」已存在，请换一个。`, 409);
+        }
         const result = await store.putFile(filePath, serializePost(post), commitMessage(`新建${scopeLabel}`, post.title));
         return ok({ slug: post.slug, sha: result.sha, commit: result.commit });
       }

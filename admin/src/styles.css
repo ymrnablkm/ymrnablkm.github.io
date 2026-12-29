@@ -1484,12 +1484,24 @@ img {
   backdrop-filter: blur(8px);
   border-top: 1px solid var(--border);
   padding: 12px 16px;
+  /* 手机端底部安全区：避免按钮被系统手势条/键盘遮挡 */
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   display: flex;
   gap: 10px;
   justify-content: flex-end;
   flex-wrap: wrap;
+  align-items: center;
   border-radius: 0 0 var(--radius) var(--radius);
   z-index: 20;
+}
+
+/* 上传/发布阶段提示：占据整行，始终可见且不遮挡按钮 */
+.sticky-actions .action-phase {
+  flex: 1 0 100%;
+  margin: 0 0 2px;
+  font-size: 13px;
+  color: var(--primary);
+  font-weight: 500;
 }
 
 .sortable-row {

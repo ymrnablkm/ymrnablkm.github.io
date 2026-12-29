@@ -16,7 +16,7 @@ export class ApiError extends Error {
 
 export async function api<T = any>(
   path: string,
-  options: { method?: string; body?: unknown; raw?: boolean } = {}
+  options: { method?: string; body?: unknown; raw?: boolean; timeoutMs?: number } = {}
 ): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers();
@@ -27,12 +27,26 @@ export async function api<T = any>(
     body = JSON.stringify(options.body);
   }
 
-  const response = await fetch(`/api/${path.replace(/^\//, '')}`, {
-    method,
-    headers,
-    body,
-    credentials: 'same-origin',
-  });
+  // 手机网络容易出现长时间无响应：超时主动中断，交给上层重试
+  const controller = options.timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
+  let response: Response;
+  try {
+    response = await fetch(`/api/${path.replace(/^\//, '')}`, {
+      method,
+      headers,
+      body,
+      credentials: 'same-origin',
+      signal: controller ? controller.signal : undefined,
+    });
+  } catch (error: any) {
+    if (error && error.name === 'AbortError') {
+      throw new ApiError('请求超时，请检查网络后重试。', 0);
+    }
+    throw new ApiError('网络连接中断，请检查网络后重试。', 0);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   const text = await response.text();
   let data: any = {};
