@@ -6,7 +6,6 @@ category: '破解软件'
 tags:
   - 'TikTok'
   - 'Instagram'
-pinnedHome: true
 hotPinned: true
 resources:
   - name: '整合分享'
