@@ -27,7 +27,9 @@ APP：TikTok
 
 提示：首次打开需等待大约7秒后进入！
 
-26.12.27更新版本：47.9.3→48.3.3
+版本更新预览：
+
+<details class="collapse"><summary>点击展开</summary><div class="collapse-body"><p>26.12.27更新版本：47.9.3→48.3.3</p></div></details>
 
 ![](/images/2026/12/1798060191414-1406.webp)
 
