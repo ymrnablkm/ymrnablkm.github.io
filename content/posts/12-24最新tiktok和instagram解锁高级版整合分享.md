@@ -29,7 +29,7 @@ APP：TikTok
 
 版本更新预览：
 
-<details class="collapse"><summary>点击展开</summary><div class="collapse-body"><p>26.12.27更新版本：47.9.3→48.3.3</p></div></details>
+<details class="collapse"><summary>点击展开</summary><div class="collapse-body"><p>点击展开</p><p>26.12.27更新版本：47.9.3→48.3.3</p><p>27. 1.3更新版本：48.3.3→48.4.2</p></div></details>
 
 ![](/images/2026/12/1798060191414-1406.webp)
 
